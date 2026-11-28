@@ -146,6 +146,9 @@ namespace Robust.Client.Graphics.Clyde
 
         private void LoadStockShaders()
         {
+            if (OperatingSystem.IsAndroid())
+                _sawmillOgl.Info($"Android lighting compatibility: hardware_srgb={_hasGLSrgb}; GLES sampler precision override enabled={_isGLES}");
+
             _shaderLibrary = ReadEmbeddedShader("z-library.glsl");
 
             _shaderWrapCodeDefaultFrag = ReadEmbeddedShader("base-default.frag");
@@ -200,6 +203,11 @@ namespace Robust.Client.Graphics.Clyde
                     versionHeader += "#define NO_ARRAY_PRECISION\n";
                 }
 
+                // Stage defines are appended AFTER this header. Do not guard
+                // precision declarations with FRAGMENT_SHADER here.
+                // Sampler precision controls the returned texture value: shadow
+                // moments in RG32F exceed the default lowp sampler range on GLES.
+                versionHeader += "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\nprecision highp sampler2D;\n#else\nprecision mediump float;\nprecision mediump sampler2D;\n#endif\n";
             }
 
             if (_hasGLStandardDerivatives)
@@ -242,9 +250,10 @@ namespace Robust.Client.Graphics.Clyde
                 }
                 catch (ShaderCompilationException e)
                 {
-                    File.WriteAllText("error.glsl", vertexSource);
+                    try { File.WriteAllText("error.glsl", vertexSource); } catch {}
+                    _clydeSawmill.Error($"Failed to compile vertex shader for '{name}': {e.Message}\nSource:\n{vertexSource}");
                     throw new ShaderCompilationException(
-                        "Failed to compile vertex shader, see inner for details (and error.glsl for formatted source).", e);
+                        $"Failed to compile vertex shader for '{name}': {e.Message}", e);
                 }
 
                 try
@@ -253,9 +262,10 @@ namespace Robust.Client.Graphics.Clyde
                 }
                 catch (ShaderCompilationException e)
                 {
-                    File.WriteAllText("error.glsl", fragmentSource);
+                    try { File.WriteAllText("error.glsl", fragmentSource); } catch {}
+                    _clydeSawmill.Error($"Failed to compile fragment shader for '{name}': {e.Message}\nSource:\n{fragmentSource}");
                     throw new ShaderCompilationException(
-                        "Failed to compile fragment shader, see inner for details (and error.glsl for formatted source).", e);
+                        $"Failed to compile fragment shader for '{name}': {e.Message}", e);
                 }
 
                 var program = new GLShaderProgram(this, name);
@@ -269,8 +279,8 @@ namespace Robust.Client.Graphics.Clyde
                 catch (ShaderCompilationException e)
                 {
                     program.Delete();
-
-                    throw new ShaderCompilationException("Failed to link shaders. See inner for details.", e);
+                    _clydeSawmill.Error($"Failed to link shader program for '{name}': {e.Message}");
+                    throw new ShaderCompilationException($"Failed to link shader program for '{name}': {e.Message}", e);
                 }
 
                 return program;

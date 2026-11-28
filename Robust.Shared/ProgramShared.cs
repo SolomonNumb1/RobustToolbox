@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -15,6 +16,7 @@ namespace Robust.Shared;
 internal static class ProgramShared
 {
     public static string PathOffset = "";
+    public static string? AndroidEngineResourcesPath;
 
     public static void RunExecCommands(IConsoleHost consoleHost, IReadOnlyList<string>? commands)
     {
@@ -30,11 +32,15 @@ internal static class ProgramShared
 #if !FULL_RELEASE
     private static string FindContentRootDir(bool contentStart)
     {
+        if (OperatingSystem.IsAndroid())
+            return PathOffset;
         return PathOffset + (contentStart ? "../../" : "../../../");
     }
 
     private static string FindEngineRootDir(bool contentStart)
     {
+        if (OperatingSystem.IsAndroid())
+            return PathOffset;
         return PathOffset + (contentStart ? "../../RobustToolbox/" : "../../");
     }
 #endif
@@ -54,13 +60,39 @@ internal static class ProgramShared
             if (!loader)
                 res.MountContentDirectory(@"Resources/");
 #else
-        res.MountContentDirectory($@"{FindEngineRootDir(contentStart)}Resources/");
+        var engineRoot = AndroidEngineResourcesPath ?? FindEngineRootDir(contentStart);
+        var engineZip = Path.Combine(engineRoot, "resources.zip");
+        if (File.Exists(engineZip))
+        {
+            res.MountContentPack(engineZip);
+        }
+        else
+        {
+            res.MountContentDirectory($@"{engineRoot}Resources/");
+        }
 
-        if (loadContentResources)
+        if (loadContentResources && AndroidEngineResourcesPath == null)
         {
             var contentRootDir = FindContentRootDir(contentStart);
-            res.MountContentDirectory($@"{contentRootDir}bin/{contentBuildDir}/", assembliesPath);
-            res.MountContentDirectory($@"{contentRootDir}Resources/");
+            if (OperatingSystem.IsAndroid())
+            {
+                res.MountContentDirectory(PathOffset, assembliesPath);
+            }
+            else
+            {
+                res.MountContentDirectory($@"{contentRootDir}bin/{contentBuildDir}/", assembliesPath);
+            }
+
+            var contentZip = Path.Combine(contentRootDir, "resources.zip");
+            if (File.Exists(contentZip))
+            {
+                if (contentZip != engineZip)
+                    res.MountContentPack(contentZip);
+            }
+            else
+            {
+                res.MountContentDirectory($@"{contentRootDir}Resources/");
+            }
         }
 #endif
 

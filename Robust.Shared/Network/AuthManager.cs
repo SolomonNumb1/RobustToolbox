@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Robust.Shared.Network
@@ -8,7 +8,7 @@ namespace Robust.Shared.Network
     /// <summary>
     ///     Stores client authentication parameters.
     /// </summary>
-    internal interface IAuthManager
+    public interface IAuthManager
     {
         NetUserId? UserId { get; set; }
         string? Server { get; set; }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics.Contracts;
@@ -725,6 +725,8 @@ public sealed class TextEdit : Control
 
         if (!Editable)
             return;
+
+        AbortIme(delete: true);
 
         InsertAtCursor(args.Text);
         _blink.Reset();
