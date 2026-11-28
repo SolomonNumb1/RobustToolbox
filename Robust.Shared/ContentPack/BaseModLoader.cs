@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -31,27 +31,92 @@ namespace Robust.Shared.ContentPack
             return Mods.Select(p => p.GameAssembly).Single(p => p.GetName().Name == name);
         }
 
+        public void RegisterAlreadyLoadedAssembly(Assembly assembly)
+        {
+            InitMod(assembly);
+        }
+
+        private void LogDebugInit(string message)
+        {
+            if (OperatingSystem.IsAndroid())
+            {
+                try
+                {
+                    System.IO.File.AppendAllText("/data/data/io.spacestation14.android/files/debug_init.txt", message + "\n");
+                }
+                catch {}
+            }
+            else
+            {
+                System.Console.WriteLine(message);
+            }
+        }
+
         protected void InitMod(Assembly assembly)
         {
+            var assemblyName = assembly.GetName().Name;
+            LogDebugInit($"[InitMod] Initializing assembly: {assemblyName}");
             var mod = new ModInfo(assembly);
 
-            ReflectionManager.LoadAssemblies(mod.GameAssembly);
+            if (!ReflectionManager.Assemblies.Any(a => a.GetName().Name == assemblyName))
+            {
+                ReflectionManager.LoadAssemblies(mod.GameAssembly);
+            }
+            else
+            {
+                LogDebugInit($"[InitMod] Assembly {assemblyName} is already registered in ReflectionManager by name. Skipping LoadAssemblies.");
+            }
 
-            var entryPoints = mod.GameAssembly.GetTypes().Where(t => typeof(GameShared).IsAssignableFrom(t));
+            Type[] types;
+            try
+            {
+                types = mod.GameAssembly.GetTypes();
+                LogDebugInit($"[InitMod] Assembly {assemblyName} has {types.Length} types.");
+            }
+            catch (ReflectionTypeLoadException rtle)
+            {
+                LogDebugInit($"[InitMod] ReflectionTypeLoadException for {assemblyName}: {rtle}");
+                if (rtle.LoaderExceptions != null)
+                {
+                    foreach (var lex in rtle.LoaderExceptions)
+                    {
+                        LogDebugInit($"[InitMod] LoaderException: {lex}");
+                    }
+                }
+                types = rtle.Types.Where(t => t != null).ToArray()!;
+            }
+
+            var entryPoints = new List<Type>();
+            foreach (var t in types)
+            {
+                if (typeof(GameShared).IsAssignableFrom(t))
+                {
+                    entryPoints.Add(t);
+                    LogDebugInit($"[InitMod] Found EntryPoint: {t.FullName}");
+                }
+            }
 
             foreach (var entryPoint in entryPoints)
             {
-                var entryPointInstance = (GameShared) Activator.CreateInstance(entryPoint)!;
-                entryPointInstance.Dependencies = _dependencies;
-                if (_testingCallbacks != null)
+                try
                 {
-                    entryPointInstance.SetTestingCallbacks(_testingCallbacks);
-                }
+                    var entryPointInstance = (GameShared) Activator.CreateInstance(entryPoint)!;
+                    entryPointInstance.Dependencies = _dependencies;
+                    if (_testingCallbacks != null)
+                    {
+                        entryPointInstance.SetTestingCallbacks(_testingCallbacks);
+                    }
 
-                mod.EntryPoints.Add(entryPointInstance);
+                    mod.EntryPoints.Add(entryPointInstance);
+                }
+                catch (Exception ex)
+                {
+                    LogDebugInit($"[InitMod] Failed to instantiate EntryPoint {entryPoint}: {ex}");
+                }
             }
 
             Mods.Add(mod);
+            LogDebugInit($"[InitMod] Assembly {assemblyName} initialized successfully with {mod.EntryPoints.Count} entry points.");
         }
 
         public bool IsContentAssembly(Assembly typeAssembly)
