@@ -502,7 +502,7 @@ namespace Robust.Shared.Prototypes
             var inheritanceTasks = new Dictionary<Type, Task>();
             foreach (var (k, v) in _kinds)
             {
-                if (v.Inheritance == null)
+                if (v.Inheritance == null || OperatingSystem.IsAndroid())
                     continue;
 
                 var task = Task.Run(() => PushKindInheritance(k, v));
@@ -528,7 +528,9 @@ namespace Robust.Shared.Prototypes
             // This isn't ideal, but since entity prototypes are the big ones in SS14 it's fine.
             foreach (var kind in kinds)
             {
-                if (inheritanceTasks.TryGetValue(kind.Type, out var task))
+                if (OperatingSystem.IsAndroid())
+                    PushKindInheritance(kind.Type, kind).GetAwaiter().GetResult();
+                else if (inheritanceTasks.TryGetValue(kind.Type, out var task))
                     task.Wait();
             }
 
@@ -579,6 +581,7 @@ namespace Robust.Shared.Prototypes
             {
                 Parallel.For(0,
                     results.Length,
+                    new ParallelOptions { MaxDegreeOfParallelism = OperatingSystem.IsAndroid() ? 2 : -1 },
                     i =>
                     {
                         ref var item = ref results[i];
@@ -636,9 +639,19 @@ namespace Robust.Shared.Prototypes
 
             using var countDown = new CountdownEvent(results.Count);
 
+            var androidQueue = OperatingSystem.IsAndroid() ? new Queue<(string Id, InheritancePushDatum Datum)>() : null;
+
+            void Schedule(string id, InheritancePushDatum datum)
+            {
+                if (androidQueue != null)
+                    androidQueue.Enqueue((id, datum));
+                else
+                    ThreadPool.QueueUserWorkItem(_ => ProcessItem(id, datum));
+            }
+
             foreach (var root in tree.RootNodes)
             {
-                ThreadPool.QueueUserWorkItem(_ => { ProcessItem(root, results[root]); });
+                Schedule(root, results[root]);
             }
 
             void ProcessItem(string id, InheritancePushDatum datum)
@@ -677,7 +690,7 @@ namespace Robust.Shared.Prototypes
                             var val = Interlocked.Decrement(ref childDatum.CountParentsRemaining);
                             if (val == 0)
                             {
-                                ThreadPool.QueueUserWorkItem(_ => { ProcessItem(child, childDatum); });
+                                Schedule(child, childDatum);
                             }
                         }
                     }
@@ -692,7 +705,18 @@ namespace Robust.Shared.Prototypes
                 }
             }
 
-            await WaitHandleHelpers.WaitOneAsync(countDown.WaitHandle);
+            if (androidQueue != null)
+            {
+                while (androidQueue.TryDequeue(out var item))
+                    ProcessItem(item.Id, item.Datum);
+
+                if (!countDown.IsSet)
+                    throw new InvalidOperationException($"Unresolved prototype inheritance for {kind.Name} ({countDown.CurrentCount} remaining).");
+            }
+            else
+            {
+                await WaitHandleHelpers.WaitOneAsync(countDown.WaitHandle);
+            }
 
             data.Results.Clear();
             foreach (var (k, v) in results)
