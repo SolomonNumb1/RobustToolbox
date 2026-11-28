@@ -429,13 +429,35 @@ namespace Robust.Shared.Localization
             foreach (var culture in cultures)
             {
                 if (!_contexts.TryGetValue(culture, out var bundle))
-                    throw new ArgumentException("That culture is not loaded.", nameof(culture));
+                {
+                    try
+                    {
+                        LoadCulture(culture);
+                        _contexts.TryGetValue(culture, out bundle);
+                    }
+                    catch
+                    {
+                        // Ignore if culture cannot be loaded
+                    }
+                }
+
+                if (bundle == null)
+                    continue;
 
                 tuples[i++] = (culture, bundle);
             }
 
+            if (i < tuples.Length)
+                Array.Resize(ref tuples, i);
+
             _fallbackCultures = tuples;
         }
+
+        public void SetFallbackCulture(params CultureInfo[] cultures) => SetFallbackCluture(cultures);
+
+        public void SetFallbackCulture(CultureInfo culture) => SetFallbackCluture(culture);
+
+        public void SetFallbackCluture(CultureInfo culture) => SetFallbackCluture(new[] { culture });
 
         public void AddLoadedToStringSerializer(IRobustMappedStringSerializer serializer)
         {

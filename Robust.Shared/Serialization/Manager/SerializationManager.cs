@@ -31,6 +31,7 @@ namespace Robust.Shared.Serialization.Manager
         private bool _initializing;
         private bool _initialized;
 
+        private ISawmill _sawmill = default!;
         private readonly ConcurrentDictionary<Type, DataDefinition> _dataDefinitions = new();
 
         // Always has a dummy value of 0 for any types that should be copied by ref
@@ -115,18 +116,31 @@ namespace Robust.Shared.Serialization.Manager
                 }
             }
 
-            Parallel.ForEach(_reflectionManager.FindAllTypes(), type =>
-            {
-                if (meansDataDef.Any(type.IsDefined))
-                    registrations.Add(type);
+            var sawmill = _sawmill = Logger.GetSawmill(LogCategory);
 
-                if (type.IsDefined(typeof(DataRecordAttribute)) || meansDataRecord.Any(type.IsDefined))
-                    records[type] = 0;
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = OperatingSystem.IsAndroid() ? 2 : -1
+            };
+
+            Parallel.ForEach(_reflectionManager.FindAllTypes(), parallelOptions, type =>
+            {
+                try
+                {
+                    if (meansDataDef.Any(type.IsDefined))
+                        registrations.Add(type);
+
+                    if (type.IsDefined(typeof(DataRecordAttribute)) || meansDataRecord.Any(type.IsDefined))
+                        records[type] = 0;
+                }
+                catch (Exception ex) when (OperatingSystem.IsAndroid() &&
+                    ex is (TypeLoadException or ReflectionTypeLoadException or MissingMemberException))
+                {
+                    sawmill.Warning($"Could not inspect attributes on {type}: {ex.Message}");
+                }
             });
 
-            var sawmill = Logger.GetSawmill(LogCategory);
-
-            Parallel.ForEach(registrations, type =>
+            Parallel.ForEach(registrations, parallelOptions, type =>
             {
                 if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
                 {

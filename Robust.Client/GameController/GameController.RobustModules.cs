@@ -18,6 +18,11 @@ namespace Robust.Client
                 switch (module)
                 {
                     case "Robust.Client.WebView":
+                        if (OperatingSystem.IsAndroid())
+                        {
+                            _logger.Warning("Skipping optional module Robust.Client.WebView on Android.");
+                            break;
+                        }
                         LoadRobustWebView(mode);
                         break;
                     default:

@@ -94,12 +94,20 @@ namespace Robust.Client.Graphics
 
             public Texture GetFrame(RsiDirection rsiDirection, int frame)
             {
-                return Icons[(int) rsiDirection][frame];
+                var frames = GetFrames(rsiDirection);
+                if (OperatingSystem.IsAndroid() && (uint) frame >= (uint) frames.Length)
+                    frame = 0;
+
+                return frames[frame];
             }
 
             public Texture[] GetFrames(RsiDirection rsiDirection)
             {
-                return Icons[(int) rsiDirection];
+                var direction = (int) rsiDirection;
+                if (OperatingSystem.IsAndroid() && (uint) direction >= (uint) Icons.Length)
+                    direction = 0;
+
+                return Icons[direction];
             }
 
             /// <summary>
