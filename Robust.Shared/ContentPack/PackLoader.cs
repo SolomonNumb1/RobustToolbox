@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.Compression;
@@ -17,6 +18,7 @@ namespace Robust.Shared.ContentPack
             private readonly FileInfo? _pack;
             private readonly ISawmill _sawmill;
             private readonly Stream? _stream;
+            private readonly Func<string, bool>? _filter;
             private ZipArchive _zip = default!;
 
             /// <summary>
@@ -24,16 +26,19 @@ namespace Robust.Shared.ContentPack
             /// </summary>
             /// <param name="pack">The zip file to mount in the VFS.</param>
             /// <param name="sawmill">Sawmill to use for logging.</param>
-            public PackLoader(FileInfo pack, ISawmill sawmill)
+            /// <param name="filter">Optional predicate to filter which files can be accessed.</param>
+            public PackLoader(FileInfo pack, ISawmill sawmill, Func<string, bool>? filter = null)
             {
                 _pack = pack;
                 _sawmill = sawmill;
+                _filter = filter;
             }
 
-            public PackLoader(Stream stream, ISawmill sawmill)
+            public PackLoader(Stream stream, ISawmill sawmill, Func<string, bool>? filter = null)
             {
                 _stream = stream;
                 _sawmill = sawmill;
+                _filter = filter;
             }
 
             /// <inheritdoc />
@@ -57,7 +62,14 @@ namespace Robust.Shared.ContentPack
             /// <inheritdoc />
             public bool TryGetFile(ResPath relPath, [NotNullWhen(true)] out Stream? stream)
             {
-                var entry = _zip.GetEntry(relPath.ToString());
+                var pathStr = relPath.ToString();
+                if (_filter != null && !_filter(pathStr))
+                {
+                    stream = null;
+                    return false;
+                }
+
+                var entry = _zip.GetEntry(pathStr);
 
                 if (entry == null)
                 {
@@ -81,7 +93,11 @@ namespace Robust.Shared.ContentPack
 
             public bool FileExists(ResPath relPath)
             {
-                return _zip.GetEntry(relPath.ToString()) != null;
+                var pathStr = relPath.ToString();
+                if (_filter != null && !_filter(pathStr))
+                    return false;
+
+                return _zip.GetEntry(pathStr) != null;
             }
 
             /// <inheritdoc />
@@ -95,6 +111,9 @@ namespace Robust.Shared.ContentPack
                         // Dir node.
                         continue;
                     }
+
+                    if (_filter != null && !_filter(entry.FullName))
+                        continue;
 
                     if (entry.FullName.StartsWith(rootPath))
                     {
@@ -112,6 +131,9 @@ namespace Robust.Shared.ContentPack
                         // Dir node.
                         continue;
                     }
+
+                    if (_filter != null && !_filter(entry.FullName))
+                        continue;
 
                     yield return new ResPath(entry.FullName).ToRootedPath().ToString();
                 }

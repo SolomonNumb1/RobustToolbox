@@ -127,7 +127,7 @@ public sealed partial class SpriteSystem
             return true;
 
         if (logMissing)
-            Log.Error($"Layer with key '{key}' does not exist on entity {ToPrettyString(sprite)}! Trace:\n{Environment.StackTrace}");
+            Log.Warning($"Layer with key '{key}' does not exist on entity {ToPrettyString(sprite)}!");
 
         return false;
     }
@@ -147,7 +147,7 @@ public sealed partial class SpriteSystem
             return true;
 
         if (logMissing)
-            Log.Error($"Layer with key '{key}' does not exist on entity {ToPrettyString(sprite)}! Trace:\n{Environment.StackTrace}");
+            Log.Warning($"Layer with key '{key}' does not exist on entity {ToPrettyString(sprite)}!");
 
         return false;
     }
