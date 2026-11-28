@@ -159,6 +159,26 @@ internal partial class Clyde
             nint shareContext,
             nint ownerWindow)
         {
+            var res = CreateSdl3WindowForRendererCore(
+                spec, parameters, shareWindow, shareContext, ownerWindow, allowAndroidSrgb: true);
+            if (res.window == 0 && spec is { Profile: GLContextProfile.Es } && OperatingSystem.IsAndroid())
+            {
+                _sawmill.Warning("Android sRGB GL window creation failed, falling back to linear surface.");
+                res = CreateSdl3WindowForRendererCore(
+                    spec, parameters, shareWindow, shareContext, ownerWindow, allowAndroidSrgb: false);
+            }
+
+            return res;
+        }
+
+        private (nint window, nint context) CreateSdl3WindowForRendererCore(
+            GLContextSpec? spec,
+            WindowCreateParameters parameters,
+            nint shareWindow,
+            nint shareContext,
+            nint ownerWindow,
+            bool allowAndroidSrgb)
+        {
             var createProps = SDL.SDL_CreateProperties();
             SDL.SDL_SetBooleanProperty(createProps, SDL.SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true);
             SDL.SDL_SetBooleanProperty(createProps, SDL.SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
@@ -175,7 +195,7 @@ internal partial class Clyde
                 SDL.SDL_GL_SetAttribute(GLAttr.SDL_GL_STENCIL_SIZE, 8);
                 SDL.SDL_GL_SetAttribute(
                     GLAttr.SDL_GL_FRAMEBUFFER_SRGB_CAPABLE,
-                    s.Profile == GLContextProfile.Es ? 0 : 1);
+                    s.Profile == GLContextProfile.Es && !(allowAndroidSrgb && OperatingSystem.IsAndroid()) ? 0 : 1);
                 int ctxFlags = 0;
 #if DEBUG
                 ctxFlags |= SDL.SDL_GL_CONTEXT_DEBUG_FLAG;
