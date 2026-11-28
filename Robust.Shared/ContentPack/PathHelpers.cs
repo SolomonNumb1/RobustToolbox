@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Robust.Shared.Utility;
@@ -15,14 +15,22 @@ namespace Robust.Shared.ContentPack
         /// </summary>
         internal static string GetExecutableDirectory()
         {
+            if (!string.IsNullOrEmpty(ProgramShared.PathOffset))
+            {
+                return ProgramShared.PathOffset;
+            }
+
+            if (OperatingSystem.IsAndroid())
+            {
+                return "/data/data/io.ss14.touch.fobos276/files";
+            }
+
             // Fallback in case the above doesn't work ig?
             var assembly = typeof(PathHelpers).Assembly;
             var location = assembly.Location;
-            if (location == string.Empty)
+            if (string.IsNullOrEmpty(location))
             {
-                // See https://docs.microsoft.com/en-us/dotnet/api/system.reflection.assembly.location?view=net-5.0#remarks
-                // This doesn't apply to us really because we don't do that kind of publishing, but whatever.
-                throw new InvalidOperationException("Cannot find path of executable.");
+                return AppContext.BaseDirectory;
             }
             return Path.GetDirectoryName(location)!;
         }
