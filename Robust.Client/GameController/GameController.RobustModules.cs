@@ -18,12 +18,31 @@ namespace Robust.Client
                 switch (module)
                 {
                     case "Robust.Client.WebView":
+                        // ROBUST_ANDROID_WEBVIEW_HEADLESS
+                        if (OperatingSystem.IsAndroid())
+                        {
+                            var localWv = Path.Combine(Path.GetDirectoryName(typeof(GameController).Assembly.Location) ?? "", "Robust.Client.WebView.dll");
+                            if (File.Exists(localWv))
+                            {
+                                LoadRobustWebView(DisplayMode.Headless);
+                                break;
+                            }
+                            _logger.Warning("Skipping optional module Robust.Client.WebView on Android.");
+                            break;
+                        }
                         LoadRobustWebView(mode);
                         break;
                     default:
                         _logger.Error($"Unknown Robust module: {module}");
                         return;
                 }
+            }
+
+            if (OperatingSystem.IsAndroid() && _webViewHook == null)
+            {
+                var localWv = Path.Combine(Path.GetDirectoryName(typeof(GameController).Assembly.Location) ?? "", "Robust.Client.WebView.dll");
+                if (File.Exists(localWv))
+                    LoadRobustWebView(DisplayMode.Headless);
             }
         }
 
@@ -55,6 +74,26 @@ namespace Robust.Client
             var envVar = Environment.GetEnvironmentVariable(envVarName);
             if (string.IsNullOrEmpty(envVar))
             {
+                if (OperatingSystem.IsAndroid())
+                {
+                    var engineDir = Path.GetDirectoryName(typeof(GameController).Assembly.Location) ?? "";
+                    var localModule = Path.Combine(engineDir, $"{moduleName}.dll");
+                    if (File.Exists(localModule))
+                    {
+                        var hostAlc = AssemblyLoadContext.GetLoadContext(typeof(GameController).Assembly) ?? alc;
+                        _modLoader.ExtraModuleLoaders += name =>
+                        {
+                            foreach (var assembly in hostAlc.Assemblies)
+                            {
+                                if (assembly.GetName().Name == name.Name)
+                                    return assembly;
+                            }
+                            var depPath = Path.Combine(engineDir, $"{name.Name}.dll");
+                            return File.Exists(depPath) ? hostAlc.LoadFromAssemblyPath(depPath) : null;
+                        };
+                        return hostAlc;
+                    }
+                }
                 sawmill.Debug("Module {ModuleName} has no path override specified", moduleName);
                 return alc;
             }

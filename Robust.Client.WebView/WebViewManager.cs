@@ -1,6 +1,8 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using Robust.Client.WebView;
+#if !ROBUST_ANDROID_WEBVIEW_HEADLESS
 using Robust.Client.WebView.Cef;
+#endif
 using Robust.Client.WebView.Headless;
 using Robust.Client.WebViewHook;
 using Robust.Shared.Configuration;
@@ -29,10 +31,14 @@ namespace Robust.Client.WebView
             dependencies.RegisterInstance<IWebViewManager>(this);
             dependencies.RegisterInstance<IWebViewManagerInternal>(this);
 
+#if ROBUST_ANDROID_WEBVIEW_HEADLESS
+            _impl = new WebViewManagerHeadless();
+#else
             if (mode == GameController.DisplayMode.Headless || cfg.GetCVar(WCVars.WebHeadless))
                 _impl = new WebViewManagerHeadless();
             else
                 _impl = new WebViewManagerCef();
+#endif
 
             dependencies.InjectDependencies(_impl, oneOff: true);
         }
