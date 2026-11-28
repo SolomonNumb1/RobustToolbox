@@ -62,6 +62,7 @@ namespace Robust.Client.Graphics.Clyde
         public event Action<KeyEventArgs>? KeyUp { add { } remove { } }
         public event Action<KeyEventArgs>? KeyDown { add { } remove { } }
         public event Action<MouseWheelEventArgs>? MouseWheel { add { } remove { } }
+        public event Action<TouchFingerEventArgs>? TouchFinger { add { } remove { } }
         public event Action<WindowRequestClosedEventArgs>? CloseWindow { add { } remove { } }
         public event Action<WindowDestroyedEventArgs>? DestroyWindow { add { } remove { } }
 

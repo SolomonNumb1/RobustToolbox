@@ -4,8 +4,6 @@ preset raw;
 
 const highp float LIGHTING_HEIGHT = 1.0;
 
-const highp float g_MinVariance = 0.0;
-
 varying highp vec2 worldPosition;
 
 uniform highp vec4 lightColor;
@@ -42,10 +40,11 @@ void fragment()
     // Totally not hacky PCF on top of VSM.
     highp float occlusion = lightIndex < 0.0 ? 1.0 : createOcclusion(diff);
 
-    if (occlusion == 0.0)
+    if (!(occlusion > 0.0))
     {
         discard;
     }
+    occlusion = clamp(occlusion, 0.0, 1.0);
 
     highp float dist = dot(diff, diff) + LIGHTING_HEIGHT;
     highp float val = clamp((1.0 - clamp(sqrt(dist) / lightRange, 0.0, 1.0)) * (1.0 / (sqrt(dist + 1.0))), 0.0, 1.0);
@@ -53,6 +52,6 @@ void fragment()
     val *= lightPower;
     val *= mask;
 
-    COLOR = vec4(lightColor.rgb, val * occlusion);
+    COLOR = vec4(lightColor.rgb, clamp(val * occlusion, 0.0, 10.0));
 }
 
