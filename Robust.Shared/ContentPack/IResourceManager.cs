@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -25,6 +25,10 @@ namespace Robust.Shared.ContentPack
         /// <param name="prefix"></param>
         /// <param name="loader"></param>
         void AddRoot(ResPath prefix, IContentRoot loader);
+
+        void MountContentPack(string pack, ResPath? prefix = null, Func<string, bool>? filter = null);
+        void MountContentPack(Stream zipStream, ResPath? prefix = null, Func<string, bool>? filter = null);
+        void MountContentDirectory(string path, ResPath? prefix = null);
 
         /// <summary>
         ///     Read a file from the mounted content roots.
