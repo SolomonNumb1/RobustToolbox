@@ -1,4 +1,4 @@
-﻿// Makes switching easier.
+// Makes switching easier.
 #if EXCEPTION_TOLERANCE
 #define EXCEPTION_TOLERANCE_LOCAL
 using System;
@@ -87,6 +87,9 @@ namespace Robust.Client.Graphics.Clyde
                 case DEventInputModeChanged:
                     RaiseInputModeChanged();
                     break;
+                case DEventTouchFinger(var args):
+                    TouchFinger?.Invoke(args);
+                    break;
             }
         }
 
@@ -163,8 +166,15 @@ namespace Robust.Client.Graphics.Clyde
             _eventDispatchQueue.Enqueue(new DEventInputModeChanged());
         }
 
+        private void SendTouchFinger(TouchFingerEventArgs ev)
+        {
+            _eventDispatchQueue.Enqueue(new DEventTouchFinger(ev));
+        }
+
         // D stands for Dispatch
         private abstract record DEventBase;
+
+        private sealed record DEventTouchFinger(TouchFingerEventArgs Args) : DEventBase;
 
         private sealed record DEventKeyUp(KeyEventArgs Args) : DEventBase;
 
