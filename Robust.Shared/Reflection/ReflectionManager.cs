@@ -76,7 +76,18 @@ namespace Robust.Shared.Reflection
 
             foreach (var inheritor in inheritors)
             {
-                if (!inheritor.IsAbstract)
+                bool isAbstract = false;
+                try
+                {
+                    isAbstract = inheritor.IsAbstract;
+                }
+                catch (Exception ex)
+                {
+                    _sawmill?.Warning($"ReflectionManager: Skipping invalid inheritor of {baseType}: {ex.Message}");
+                    continue;
+                }
+
+                if (!isAbstract)
                     yield return inheritor;
             }
         }
@@ -91,7 +102,19 @@ namespace Robust.Shared.Reflection
 
             foreach (var assembly in assemblies)
             {
-                var types = assembly.GetTypes();
+                Type[] types;
+                try
+                {
+                    types = assembly.GetTypes();
+                }
+                catch (ReflectionTypeLoadException e)
+                {
+                    types = e.Types.Where(t => t != null).ToArray()!;
+                }
+                catch (Exception)
+                {
+                    types = Type.EmptyTypes;
+                }
                 typeSets.Add(types);
                 totalLength += types.Length;
             }
@@ -105,7 +128,9 @@ namespace Robust.Shared.Reflection
             {
                 foreach (var type in typeSet)
                 {
-                    var attribute = (ReflectAttribute?)Attribute.GetCustomAttribute(type, typeof(ReflectAttribute));
+                    try
+                    {
+                        var attribute = (ReflectAttribute?)Attribute.GetCustomAttribute(type, typeof(ReflectAttribute));
 
                     if (!(attribute?.Discoverable ?? ReflectAttribute.DEFAULT_DISCOVERABLE))
                         continue;
@@ -183,6 +208,11 @@ namespace Robust.Shared.Reflection
                         }
                     }
                 }
+                catch (Exception ex)
+                {
+                    _sawmill?.Warning($"ReflectionManager: Skipping invalid type {type}: {ex.Message}");
+                }
+            }
             }
 
             var toAdd = new HashSet<Type>();
@@ -394,7 +424,10 @@ namespace Robust.Shared.Reflection
                         if (!TypeNameMatchesEnumReference(@enum.FullName!, typeName))
                             continue;
 
-                        var e = (Enum)Enum.Parse(@enum, value);
+                        if (!Enum.TryParse(@enum, value, out var eObj))
+                            continue;
+
+                        var e = (Enum)eObj;
                         if (!_reverseEnumCache.TryAdd(e, r) &&
                             r != _reverseEnumCache[e])
                         {

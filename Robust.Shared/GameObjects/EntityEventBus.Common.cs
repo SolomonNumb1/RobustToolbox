@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -62,13 +62,13 @@ internal sealed partial class EntityEventBus : IEventBus
     private readonly List<Type> _childrenTypesTemp = [];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ref Unit ExtractUnitRef(ref object obj, Type objType)
+    internal static ref Unit ExtractUnitRef(ref object obj, Type objType)
     {
         // If it's a boxed value type we have to do some trickery to return the INTERIOR reference,
         // not the reference to the boxed object.
         // Otherwise the unit points to the reference to the reference type.
         return ref objType.IsValueType
-            ? ref Unsafe.As<object, UnitBox>(ref obj).Value
+            ? ref Unsafe.Unbox<Unit>(obj)
             : ref Unsafe.As<object, Unit>(ref obj);
     }
 
