@@ -31,6 +31,7 @@ namespace Robust.Shared.Serialization.Manager
         private bool _initializing;
         private bool _initialized;
 
+        private ISawmill _sawmill = default!;
         private readonly ConcurrentDictionary<Type, DataDefinition> _dataDefinitions = new();
 
         // Always has a dummy value of 0 for any types that should be copied by ref
@@ -115,37 +116,67 @@ namespace Robust.Shared.Serialization.Manager
                 }
             }
 
-            Parallel.ForEach(_reflectionManager.FindAllTypes(), type =>
-            {
-                if (meansDataDef.Any(type.IsDefined))
-                    registrations.Add(type);
+            var sawmill = _sawmill = Logger.GetSawmill(LogCategory);
 
-                if (type.IsDefined(typeof(DataRecordAttribute)) || meansDataRecord.Any(type.IsDefined))
-                    records[type] = 0;
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = OperatingSystem.IsAndroid() ? 2 : -1
+            };
+
+            Parallel.ForEach(_reflectionManager.FindAllTypes(), parallelOptions, type =>
+            {
+                try
+                {
+                    if (meansDataDef.Any(type.IsDefined))
+                        registrations.Add(type);
+
+                    if (type.IsDefined(typeof(DataRecordAttribute)) || meansDataRecord.Any(type.IsDefined))
+                        records[type] = 0;
+                }
+                catch (Exception ex) when (OperatingSystem.IsAndroid() &&
+                    ex is (TypeLoadException or ReflectionTypeLoadException or MissingMemberException))
+                {
+                    sawmill.Warning($"Could not inspect attributes on {type}: {ex.Message}");
+                }
             });
 
-            var sawmill = Logger.GetSawmill(LogCategory);
-
-            Parallel.ForEach(registrations, type =>
+            void RegisterDataDefinitionType(Type type)
             {
-                if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
+                try
                 {
-                    sawmill.Debug(
-                        $"Skipping registering data definition for type {type} since it is abstract or an interface");
-                    return;
-                }
+                    if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
+                    {
+                        sawmill.Debug(
+                            $"Skipping registering data definition for type {type} since it is abstract or an interface");
+                        return;
+                    }
 
-                var isRecord = records.ContainsKey(type);
-                if (!type.IsValueType && !isRecord && !type.HasParameterlessConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    var isRecord = records.ContainsKey(type);
+                    if (!type.IsValueType && !isRecord && !type.HasParameterlessConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    {
+                        // If someone attempts to save or load an entity that uses this DataDefinition, this will lead to errors.
+                        sawmill.Warning(
+                            $"Skipping registering data definition for type {type} since it has no parameterless ctor");
+                        return;
+                    }
+                    _dataDefinitions.GetOrAdd(type, static (t, s) => s.Item1.CreateDataDefinition(t, s.isRecord), (this, isRecord));
+                }
+                catch (Exception ex)
                 {
-                    // If someone attempts to save or load an entity that uses this DataDefinition, this will lead to errors.
-                    sawmill.Warning(
-                        $"Skipping registering data definition for type {type} since it has no parameterless ctor");
-                    return;
+                    sawmill.Warning($"Skipping incompatible component/definition for {type}: {ex.Message}");
                 }
+            }
 
-                _dataDefinitions.GetOrAdd(type, static (t, s) => s.Item1.CreateDataDefinition(t, s.isRecord), (this, isRecord));
-            });
+            // ROBUST_ANDROID_MAIN_THREAD_DEFS
+            if (OperatingSystem.IsAndroid())
+            {
+                foreach (var type in registrations)
+                    RegisterDataDefinitionType(type);
+            }
+            else
+            {
+                Parallel.ForEach(registrations, RegisterDataDefinitionType);
+            }
 
             var duplicateErrors = new StringBuilder();
             var invalidIncludes = new StringBuilder();
