@@ -1,7 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
-using Robust.Shared.ContentPack;
+using Robust.Shared.Configuration;
 using Robust.Shared.IoC;
 using Robust.Shared.Reflection;
 
@@ -19,14 +19,13 @@ namespace Robust.Client
 
         internal static void RegisterReflection(IDependencyCollection deps)
         {
-            // Gets a handle to the shared and the current (client) dll.
-            deps.Resolve<IReflectionManager>().LoadAssemblies(new List<Assembly>(2)
+            var assemblies = new List<Assembly>
             {
-                // Do NOT register Robust.Client.Godot.
-                // At least not for now.
-                AppDomain.CurrentDomain.GetAssemblyByName("Robust.Shared"),
+                typeof(IConfigurationManager).Assembly,
                 Assembly.GetExecutingAssembly()
-            });
+            };
+
+            deps.Resolve<IReflectionManager>().LoadAssemblies(assemblies);
         }
     }
 }

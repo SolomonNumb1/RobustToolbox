@@ -101,7 +101,12 @@ namespace Robust.Shared.Serialization.Manager
                 }
             }
 
-            Parallel.ForEach(_reflectionManager.FindAllTypes(), type =>
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = OperatingSystem.IsAndroid() ? 2 : -1
+            };
+
+            Parallel.ForEach(_reflectionManager.FindAllTypes(), parallelOptions, type =>
             {
                 if (meansDataDef.Any(type.IsDefined))
                     registrations.Add(type);
@@ -112,7 +117,7 @@ namespace Robust.Shared.Serialization.Manager
 
             var sawmill = Logger.GetSawmill(LogCategory);
 
-            Parallel.ForEach(registrations, type =>
+            Parallel.ForEach(registrations, parallelOptions, type =>
             {
                 if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
                 {
