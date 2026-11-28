@@ -116,23 +116,34 @@ namespace Robust.Client.Map
             var w = (float)sheet.Width;
             var h = (float)sheet.Height;
 
-            // Add in the missing tile texture sprite as tile texture 0.
+            Image<Rgba32> errorImage;
+            if (_manager.TryContentFileRead("/Textures/noTile.png", out var errStream))
             {
-                ErrorTileRegion = Box2.FromDimensions(
-                    0, (h - EyeManager.PixelsPerMeter) / h,
-                    tileSize / w, tileSize / h);
-                Image<Rgba32> image;
-                using (var stream = _manager.ContentFileRead("/Textures/noTile.png"))
+                using (errStream)
                 {
-                    image = Image.Load<Rgba32>(stream);
+                    errorImage = Image.Load<Rgba32>(errStream);
                 }
-
-                image.Blit(new UIBox2i(0, 0, tileSize, tileSize), sheet, Vector2i.Zero);
             }
+            else
+            {
+                errorImage = new Image<Rgba32>(tileSize, tileSize);
+                for (var y = 0; y < tileSize; y++)
+                {
+                    for (var x = 0; x < tileSize; x++)
+                    {
+                        errorImage[x, y] = ((x / 8) + (y / 8)) % 2 == 0 ? new Rgba32(255, 0, 255, 255) : new Rgba32(0, 0, 0, 255);
+                    }
+                }
+            }
+
+            ErrorTileRegion = Box2.FromDimensions(
+                0, (h - EyeManager.PixelsPerMeter) / h,
+                tileSize / w, tileSize / h);
+
+            errorImage.Blit(new UIBox2i(0, 0, tileSize, tileSize), sheet, Vector2i.Zero);
 
             if (imgWidth >= 2048 || imgHeight >= 2048)
             {
-                // Sanity warning, some machines don't have textures larger than this and need multiple atlases.
                 _sawmill.Warning($"Tile texture atlas is ({imgWidth} x {imgHeight}), larger than 2048 x 2048. If you really need {tileCount} tiles, file an issue on RobustToolbox.");
             }
 
@@ -141,19 +152,42 @@ namespace Robust.Client.Map
 
             foreach (var def in defList)
             {
-                Image<Rgba32> image;
-                // Already know it's not null above
                 var path = def.Sprite!.Value;
+                Image<Rgba32>? image = null;
 
-                using (var stream = _manager.ContentFileRead(path))
+                if (_manager.TryContentFileRead(path, out var stream))
                 {
-                    image = Image.Load<Rgba32>(stream);
+                    try
+                    {
+                        using (stream)
+                        {
+                            image = Image.Load<Rgba32>(stream);
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        _sawmill.Error($"Failed to decode tile texture '{path}' for '{def.ID}': {e.Message}");
+                        image = null;
+                    }
+                }
+                else
+                {
+                    _sawmill.Error($"Tile '{def.ID}' references texture '{path}', but it does not exist in VFS! Using fallback.");
                 }
 
-                if (image.Width != (tileSize * def.Variants) || image.Height != tileSize)
+                if (image == null || image.Width != (tileSize * def.Variants) || image.Height != tileSize)
                 {
-                    throw new NotSupportedException(
-                        $"Unable to load {path}, due to being unable to use tile texture with a dimension other than {tileSize}x({tileSize} * Variants).");
+                    if (image != null)
+                    {
+                        _sawmill.Error($"Tile '{def.ID}' texture '{path}' has invalid dimensions {image.Width}x{image.Height}, expected {tileSize * def.Variants}x{tileSize}! Using fallback.");
+                        image.Dispose();
+                    }
+
+                    image = new Image<Rgba32>(tileSize * def.Variants, tileSize);
+                    for (var v = 0; v < def.Variants; v++)
+                    {
+                        errorImage.Blit(new UIBox2i(0, 0, tileSize, tileSize), image, new Vector2i(v * tileSize, 0));
+                    }
                 }
 
                 var regionList = new Box2[def.Variants];
@@ -171,9 +205,10 @@ namespace Robust.Client.Map
                     BumpColumn(ref row, ref column, dimensionX);
                 }
 
+                image.Dispose();
+
                 tileRegs.Add((def.TileId, Direction.Invalid), regionList);
 
-                // Edges
                 if (def.EdgeSprites.Count <= 0)
                     continue;
 
@@ -182,22 +217,41 @@ namespace Robust.Client.Map
                     if (!def.EdgeSprites.TryGetValue(direction, out var edge))
                         continue;
 
-                    using (var stream = _manager.ContentFileRead(edge))
+                    Image<Rgba32>? edgeImage = null;
+                    if (_manager.TryContentFileRead(edge, out var edgeStream))
                     {
-                        image = Image.Load<Rgba32>(stream);
+                        try
+                        {
+                            using (edgeStream)
+                            {
+                                edgeImage = Image.Load<Rgba32>(edgeStream);
+                            }
+                        }
+                        catch (Exception e)
+                        {
+                            _sawmill.Error($"Failed to decode tile edge texture '{edge}' for '{def.ID}': {e.Message}");
+                            edgeImage = null;
+                        }
+                    }
+                    else
+                    {
+                        _sawmill.Warning($"Tile '{def.ID}' edge texture '{edge}' does not exist in VFS! Skipping.");
                     }
 
-                    if (image.Width != tileSize || image.Height != tileSize)
+                    if (edgeImage == null)
+                        continue;
+
+                    if (edgeImage.Width != tileSize || edgeImage.Height != tileSize)
                     {
-                        throw new NotSupportedException(
-                            $"Unable to load {path}, due to being unable to use tile textures with a dimension other than {tileSize}x{tileSize}.");
+                        _sawmill.Warning($"Tile '{def.ID}' edge texture '{edge}' has invalid dimensions {edgeImage.Width}x{edgeImage.Height}, expected {tileSize}x{tileSize}! Skipping.");
+                        edgeImage.Dispose();
+                        continue;
                     }
 
                     Angle angle = Angle.Zero;
 
                     switch (direction)
                     {
-                        // Corner sprites
                         case Direction.SouthEast:
                             break;
                         case Direction.NorthEast:
@@ -209,7 +263,6 @@ namespace Robust.Client.Map
                         case Direction.SouthWest:
                             angle = new Angle(MathF.PI * 1.5f);
                             break;
-                        // Edge sprites
                         case Direction.South:
                             break;
                         case Direction.East:
@@ -225,14 +278,14 @@ namespace Robust.Client.Map
 
                     if (angle != Angle.Zero)
                     {
-                        image.Mutate(o => o.Rotate((float)-angle.Degrees));
+                        edgeImage.Mutate(o => o.Rotate((float)-angle.Degrees));
                     }
 
                     var point = new Vector2i(column * tileSize, row * tileSize);
                     var box = new UIBox2i(0, 0, tileSize, tileSize);
-                    image.Blit(box, sheet, point);
+                    edgeImage.Blit(box, sheet, point);
+                    edgeImage.Dispose();
 
-                    // If you ever need edge variants then you could just bump this.
                     var edgeList = new Box2[1];
                     edgeList[0] = Box2.FromDimensions(
                         point.X / w, (h - point.Y - EyeManager.PixelsPerMeter) / h,
@@ -242,6 +295,8 @@ namespace Robust.Client.Map
                     BumpColumn(ref row, ref column, dimensionX);
                 }
             }
+
+            errorImage.Dispose();
 
             _tileRegions = tileRegs.ToFrozenDictionary();
             _tileTextureAtlas = Texture.LoadFromImage(sheet, "Tile Atlas");

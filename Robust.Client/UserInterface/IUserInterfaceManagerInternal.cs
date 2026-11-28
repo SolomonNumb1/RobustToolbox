@@ -29,6 +29,7 @@ namespace Robust.Client.UserInterface
         void MouseMove(MouseMoveEventArgs mouseMoveEventArgs);
 
         void MouseWheel(MouseWheelEventArgs args);
+        void TouchFinger(TouchFingerEventArgs args);
 
         void TextEntered(TextEnteredEventArgs textEnteredEvent);
 

@@ -20,6 +20,13 @@ public sealed partial class OccluderComponent : Component, IComponentTreeEntry<O
     [DataField, AutoNetworkedField]
     public bool Enabled = true;
 
+    [Obsolete("Use LocalBounds or Polygon instead")]
+    public Box2 BoundingBox
+    {
+        get => LocalBounds;
+        set => LocalBounds = value;
+    }
+
     /// <summary>
     /// Local-space convex polygon vertices.
     /// </summary>
