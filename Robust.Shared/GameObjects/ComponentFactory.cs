@@ -480,17 +480,27 @@ namespace Robust.Shared.GameObjects
             var idxToType = _idxToType.ToDictionary();
             var ignored = _ignored.ToHashSet();
 
-            var added = new ComponentRegistration[types.Length];
+            var addedList = new List<ComponentRegistration>(types.Length);
             var typeToidx = _typeToIdx.ToDictionary();
 
             for (int i = 0; i < types.Length; i++)
             {
                 var type = types[i];
-                var idx = CompIdx.GetIndex(type);
-                typeToidx[type] = idx;
+                try
+                {
+                    var idx = CompIdx.GetIndex(type);
+                    typeToidx[type] = idx;
 
-                added[i] = Register(type, idx, names, lowerCaseNames, typesDict, idxToType, ignored, overwrite);
+                    var reg = Register(type, idx, names, lowerCaseNames, typesDict, idxToType, ignored, overwrite);
+                    addedList.Add(reg);
+                }
+                catch (Exception e)
+                {
+                    _sawmill.Error($"Failed to register component type {type.FullName ?? type.Name}: {e.Message}");
+                }
             }
+
+            var added = addedList.ToArray();
 
             var st = RStopwatch.StartNew();
             _typeToIdx = typeToidx.ToFrozenDictionary();

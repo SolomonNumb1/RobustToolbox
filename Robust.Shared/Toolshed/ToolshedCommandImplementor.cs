@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -533,7 +533,7 @@ internal sealed class ToolshedCommandImplementor
         else if (returnType.IsValueType)
             partialShim = Expression.Convert(partialShim, typeof(object)); // Have to box primitives.
 
-        return Expression.Lambda<Func<CommandInvocationArguments, object?>>(partialShim, args).Compile();
+        return Expression.Lambda<Func<CommandInvocationArguments, object?>>(partialShim, args).Compile(OperatingSystem.IsAndroid());
     }
 
     private Expression GetParamExpr(ParameterInfo param, Type? pipedType, ParameterExpression args)

@@ -33,6 +33,7 @@ namespace Robust.Shared.Serialization.Manager
         private bool _initialized;
 
         private readonly ConcurrentDictionary<Type, DataDefinition> _dataDefinitions = new();
+        private ISawmill _sawmill = default!;
 
         private ImmutableHashSet<Type> _copyByRefRegistrations = ImmutableHashSet<Type>.Empty;
 
@@ -114,66 +115,90 @@ namespace Robust.Shared.Serialization.Manager
                 }
             }
 
-            Parallel.ForEach(_reflectionManager.FindAllTypes(), type =>
+            var sawmill = Logger.GetSawmill(LogCategory);
+            _sawmill = sawmill;
+            _serializerSawmill = Logger.GetSawmill("szr");
+
+            var parallelOptions = new ParallelOptions
             {
-                var meansDef = false;
-                foreach (var meansAttr in meansDataDef)
-                {
-                    if (!_reflectionManager.IsAttributeDefined(type, meansAttr))
-                        continue;
+                MaxDegreeOfParallelism = OperatingSystem.IsAndroid() ? 2 : -1
+            };
 
-                    meansDef = true;
-                    break;
-                }
-
-                if (meansDef)
-                    registrations.Add(type);
-
-                if (_reflectionManager.IsAttributeDefined(type, typeof(DataRecordAttribute)))
+            Parallel.ForEach(_reflectionManager.FindAllTypes(), parallelOptions, type =>
+            {
+                try
                 {
-                    records[type] = 0;
-                }
-                else
-                {
-                    var meansRecord = false;
-                    foreach (var meansAttr in meansDataRecord)
+                    var meansDef = false;
+                    foreach (var meansAttr in meansDataDef)
                     {
                         if (!_reflectionManager.IsAttributeDefined(type, meansAttr))
                             continue;
 
-                        meansRecord = true;
+                        meansDef = true;
                         break;
                     }
 
-                    if (meansRecord)
+                    if (meansDef)
+                        registrations.Add(type);
+
+                    if (_reflectionManager.IsAttributeDefined(type, typeof(DataRecordAttribute)))
+                    {
                         records[type] = 0;
+                    }
+                    else
+                    {
+                        var meansRecord = false;
+                        foreach (var meansAttr in meansDataRecord)
+                        {
+                            if (!_reflectionManager.IsAttributeDefined(type, meansAttr))
+                                continue;
+
+                            meansRecord = true;
+                            break;
+                        }
+
+                        if (meansRecord)
+                            records[type] = 0;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    sawmill.Debug($"Skipping type {type} during reflection scan: {ex.Message}");
                 }
             });
 
-            var sawmill = Logger.GetSawmill(LogCategory);
-            _serializerSawmill = Logger.GetSawmill("szr");
-
-            Parallel.ForEach(registrations, type =>
+            Parallel.ForEach(registrations, parallelOptions, type =>
             {
-                if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
+                try
                 {
-                    sawmill.Debug(
-                        $"Skipping registering data definition for type {type} since it is abstract or an interface");
-                    return;
-                }
+                    if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
+                    {
+                        sawmill.Debug(
+                            $"Skipping registering data definition for type {type} since it is abstract or an interface");
+                        return;
+                    }
 
-                var isRecord = records.ContainsKey(type);
-                if (!type.IsValueType &&
-                    !isRecord &&
-                    !type.HasParameterlessConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    var isRecord = records.ContainsKey(type);
+                    if (!type.IsValueType &&
+                        !isRecord &&
+                        !type.HasParameterlessConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    {
+                        // If someone attempts to save or load an entity that uses this DataDefinition, this will lead to errors.
+                        sawmill.Warning(
+                            $"Skipping registering data definition for type {type} since it has no parameterless ctor");
+                        return;
+                    }
+
+                    var def = CreateDataDefinition(type, isRecord, sawmill);
+                    if (def != null)
+                    {
+                        _dataDefinitions.TryAdd(type, def);
+                    }
+                }
+                catch (Exception ex)
                 {
-                    // If someone attempts to save or load an entity that uses this DataDefinition, this will lead to errors.
-                    sawmill.Warning(
-                        $"Skipping registering data definition for type {type} since it has no parameterless ctor");
-                    return;
+                    sawmill.Warning($"Skipping incompatible component/definition for {type}: {ex.Message}");
                 }
-
-                _dataDefinitions.GetOrAdd(type, static (t, s) => s.Item1.CreateDataDefinition(t, s.isRecord), (this, isRecord));
             });
 
             var duplicateErrors = new StringBuilder();
@@ -279,14 +304,33 @@ namespace Robust.Shared.Serialization.Manager
             return true;
         }
 
-        private DataDefinition CreateDataDefinition(Type t, bool isRecord)
+        private DataDefinition? CreateDataDefinition(Type t, bool isRecord, ISawmill? sawmill = null)
         {
-            return (DataDefinition)typeof(DataDefinition<>).MakeGenericType(t)
-                .GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic,
-                [
-                    typeof(SerializationManager), typeof(bool)
-                ])!
-                .Invoke([this, isRecord]);
+            try
+            {
+                var genType = typeof(ISerializationGenerated<>).MakeGenericType(t);
+                if (!t.IsAssignableTo(genType))
+                {
+                    (sawmill ?? _sawmill)?.Debug($"Skipping DataDefinition for {t} because it does not implement {genType}");
+                    return null;
+                }
+
+                return (DataDefinition?)typeof(DataDefinition<>).MakeGenericType(t)
+                    .GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic,
+                    [
+                        typeof(SerializationManager), typeof(bool)
+                    ])?
+                    .Invoke([this, isRecord]);
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    (sawmill ?? _sawmill)?.Warning($"Failed to create DataDefinition for {t}: {ex.Message}");
+                }
+                catch {}
+                return null;
+            }
         }
 
         public void Shutdown()
