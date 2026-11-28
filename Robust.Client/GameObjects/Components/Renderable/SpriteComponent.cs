@@ -653,7 +653,7 @@ namespace Robust.Client.GameObjects
 
         private object ParseKey(string keyString)
         {
-            if (reflection.TryParseEnumReference(keyString, out var @enum))
+            if (reflection.TryParseEnumReference(keyString, out var @enum, false))
                 return @enum;
 
             return keyString;
@@ -1616,6 +1616,7 @@ namespace Robust.Client.GameObjects
                 if (!State.IsValid)
                 {
                     _actualState = null;
+                    AnimationFrame = 0;
                     return;
                 }
 
@@ -1624,6 +1625,12 @@ namespace Robust.Client.GameObjects
                 if (rsi == null || !rsi.TryGetState(State, out _actualState))
                 {
                     _actualState = _parent.Sys?.GetFallbackState();
+                }
+
+                if (_actualState == null || AnimationFrame >= _actualState.DelayCount || AnimationFrame < 0)
+                {
+                    AnimationFrame = 0;
+                    AnimationTime = 0;
                 }
             }
 
@@ -1643,10 +1650,11 @@ namespace Robust.Client.GameObjects
                 // unnecessary matrix transformation. This transform is completely unnecessary for 4- and
                 // 1-directional sprites. Its only really required for 8-directional sprites.
 
-                if (dir == RsiDirection.South || noRot)
+                var dirIdx = (int) dir;
+                if (dir == RsiDirection.South || noRot || (uint) dirIdx >= (uint) _rsiDirectionMatrices.Length)
                     layerDrawMatrix = LocalMatrix;
                 else
-                    layerDrawMatrix = Matrix3x2.Multiply(_rsiDirectionMatrices[(int) dir], LocalMatrix);
+                    layerDrawMatrix = Matrix3x2.Multiply(_rsiDirectionMatrices[dirIdx], LocalMatrix);
             }
 
             private static Matrix3x2[] _rsiDirectionMatrices = new Matrix3x2[]
