@@ -56,6 +56,7 @@ namespace Robust.Client.UserInterface
         [Dependency] private readonly IRuntimeLog _runtime = default!;
         [Dependency] private readonly IClipboardManager _clipboard = null!;
 
+        public Mobile.MobileControlsOverlay? MobileOverlay { get; private set; }
         private IAudioSource? _clickSource;
         private IAudioSource? _hoverSource;
 
@@ -179,6 +180,14 @@ namespace Robust.Client.UserInterface
             RootControl.AddChild(WindowRoot);
 
             RootControl.CreateRootControls();
+
+            if (OperatingSystem.IsAndroid() || _configurationManager.GetCVar(CVars.MobileTouchControls))
+            {
+                var mobileOverlay = new Mobile.MobileControlsOverlay();
+                MobileOverlay = mobileOverlay;
+                RootControl.AddChild(mobileOverlay);
+                LayoutContainer.SetAnchorPreset(mobileOverlay, LayoutContainer.LayoutPreset.Wide);
+            }
         }
 
         public void InitializeTesting()
