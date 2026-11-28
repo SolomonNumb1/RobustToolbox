@@ -40,6 +40,7 @@ namespace Robust.Shared
             deps.Register<IRobustMappedStringSerializer, RobustMappedStringSerializer>();
             deps.Register<ISandboxHelper, SandboxHelper>();
             deps.Register<IManifoldManager, CollisionManager>();
+            deps.Register<Map.IMapManager, Map.MapManager>();
             deps.Register<IVerticesSimplifier, RamerDouglasPeuckerSimplifier>();
             deps.Register<IParallelManager, ParallelManager>();
             deps.Register<IParallelManagerInternal, ParallelManager>();
