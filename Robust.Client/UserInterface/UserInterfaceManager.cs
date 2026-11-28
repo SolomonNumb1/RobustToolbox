@@ -53,6 +53,7 @@ namespace Robust.Client.UserInterface
         [Dependency] private readonly IRuntimeLog _runtime = default!;
         [Dependency] private readonly IClipboardManager _clipboard = null!;
 
+        public Mobile.MobileControlsOverlay? MobileOverlay { get; private set; }
         private IAudioSource? _clickSource;
         private IAudioSource? _hoverSource;
 
