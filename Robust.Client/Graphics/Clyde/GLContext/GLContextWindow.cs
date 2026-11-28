@@ -55,8 +55,7 @@ namespace Robust.Client.Graphics.Clyde
             // SDL's GLES window is requested without FRAMEBUFFER_SRGB_CAPABLE.
             // Android must use Clyde's shader sRGB conversion rather than sending
             // linear colour directly to that window (which makes the image dark).
-            public override bool HasBrokenWindowSrgb => Clyde._isGLES &&
-                (OperatingSystem.IsWindows() || OperatingSystem.IsAndroid());
+            public override bool HasBrokenWindowSrgb => Clyde._isGLES && OperatingSystem.IsWindows();
 
             public GLContextWindow(Clyde clyde) : base(clyde)
             {
