@@ -11,6 +11,11 @@
         <DefineConstants>$(DefineConstants);MACOS;UNIX</DefineConstants>
       </PropertyGroup>
     </When>
+    <When Condition="'$(TargetOS)' == 'Android'">
+      <PropertyGroup>
+        <DefineConstants>$(DefineConstants);LINUX;UNIX;ANDROID</DefineConstants>
+      </PropertyGroup>
+    </When>
     <Otherwise>
       <PropertyGroup>
         <DefineConstants>$(DefineConstants);LINUX;UNIX;FREEDESKTOP</DefineConstants>

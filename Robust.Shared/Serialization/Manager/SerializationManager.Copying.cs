@@ -64,7 +64,7 @@ public sealed partial class SerializationManager
                 sourceParam,
                 targetParam,
                 hookCtxParam,
-                contextParam).Compile();
+                contextParam).Compile(preferInterpretation: OperatingSystem.IsAndroid());
         }, this);
     }
 
@@ -133,7 +133,7 @@ public sealed partial class SerializationManager
                 targetParam,
                 hookCtxParam,
                 contextParam)
-                .Compile();
+                .Compile(preferInterpretation: OperatingSystem.IsAndroid());
         }
 
         var type = typeof(T);
@@ -180,7 +180,7 @@ public sealed partial class SerializationManager
                     Expression.Constant(false)), typeof(object)),
                 sourceParam,
                 hookCtxParam,
-                contextParam).Compile();
+                contextParam).Compile(preferInterpretation: OperatingSystem.IsAndroid());
         }, this);
     }
 
@@ -252,7 +252,7 @@ public sealed partial class SerializationManager
                     Expression.Convert(call, actualType),
                     sourceParam,
                     hookCtxParam,
-                    contextParam).Compile();
+                    contextParam).Compile(preferInterpretation: OperatingSystem.IsAndroid());
             }, this);
     }
 
