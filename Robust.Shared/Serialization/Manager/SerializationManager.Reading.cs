@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Linq;
@@ -752,7 +752,23 @@ namespace Robust.Shared.Serialization.Manager
                             {
                                 var definition = GetDefinition(typeof(T));
                                 if (definition == null)
+                                {
+                                    _sawmill.Warning($"No data definition found for type {baseType} with node type {node.GetType()} when reading, attempting fallback instantiation");
+                                    if (instanceProvider != null)
+                                    {
+                                        val = instanceProvider.Invoke()!;
+                                        break;
+                                    }
+
+                                    var ctor = typeof(T).GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes);
+                                    if (ctor != null)
+                                    {
+                                        val = (T) ctor.Invoke(null);
+                                        break;
+                                    }
+
                                     throw new ArgumentException($"No data definition found for type {baseType} with node type {node.GetType()} when reading");
+                                }
 
                                 var valObj = instanceProvider == null ? definition.InstantiateObj() : instanceProvider.Invoke()!;
                                 definition.PopulateObj(ref valObj, mapping, this, hookCtx, context);
@@ -1104,7 +1120,7 @@ namespace Robust.Shared.Serialization.Manager
                     call,
                     nodeParam,
                     hookCtxParam,
-                    contextParam).Compile();
+                    contextParam).Compile(OperatingSystem.IsAndroid());
             }, this);
         }
 
@@ -1342,7 +1358,7 @@ namespace Robust.Shared.Serialization.Manager
                 hookCtxParam,
                 contextParam,
                 instantiatorParam)
-                .Compile();
+                .Compile(OperatingSystem.IsAndroid());
         }
 
         private ISerializationManager.InstantiationDelegate<T>? UnwrapInstantiationDelegate<T>(
@@ -1443,7 +1459,12 @@ namespace Robust.Shared.Serialization.Manager
             where TValue : ISerializationGenerated<TValue>
         {
             if (definition == null)
-                throw new ArgumentException($"No data definition found for type {typeof(TValue)} with node type {node.GetType()} when reading");
+            {
+                _sawmill.Warning($"No data definition found for type {typeof(TValue)} with node type {node.GetType()} when reading, attempting fallback instantiation");
+                var instanceFallback = instanceProvider();
+                TryRunAfterHook(instanceFallback, hookCtx);
+                return instanceFallback;
+            }
 
             var instance = instanceProvider();
 
