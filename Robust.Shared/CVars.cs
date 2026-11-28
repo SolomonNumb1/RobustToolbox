@@ -987,7 +987,7 @@ namespace Robust.Shared
         /// Bleed light onto walls to soften dark edges. Extremely expensive on mobile GPUs (TBDR).
         /// </summary>
         public static readonly CVarDef<bool> LightWallBleed =
-            CVarDef.Create("light.wall_bleed", !OperatingSystem.IsAndroid(), CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("light.wall_bleed", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// Whether to give shadows a soft edge when rendering.
@@ -1349,7 +1349,7 @@ namespace Robust.Shared
         /// Scale multiplier for on-screen touch controls.
         /// </summary>
         public static readonly CVarDef<float> MobileControlsScale =
-            CVarDef.Create("mobile.controls_scale", 2.0f, CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("mobile.controls_scale", 1.15f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// Persistent custom layout positions for on-screen touch controls.
