@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Robust.Client.Graphics;
@@ -14,6 +15,16 @@ namespace Robust.Client.GameObjects;
 // This partial class contains code related to actually rendering sprites.
 public sealed partial class SpriteSystem
 {
+    public void RenderSprite(
+        Entity<SpriteComponent> sprite,
+        DrawingHandleWorld drawingHandle,
+        Angle eyeRotation,
+        Angle worldRotation,
+        Vector2 worldPosition)
+    {
+        RenderSprite(sprite, drawingHandle, eyeRotation, worldRotation, worldPosition, (IReadOnlyList<SpriteComponent.PostShaderEntry>?)null);
+    }
+
     public void RenderSprite(
         Entity<SpriteComponent> sprite,
         DrawingHandleWorld drawingHandle,

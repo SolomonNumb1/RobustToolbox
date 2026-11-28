@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -176,7 +176,7 @@ internal partial class Clyde
                 SDL.SDL_GL_SetAttribute(GLAttr.SDL_GL_STENCIL_SIZE, 8);
                 SDL.SDL_GL_SetAttribute(
                     GLAttr.SDL_GL_FRAMEBUFFER_SRGB_CAPABLE,
-                    s.Profile == GLContextProfile.Es && OperatingSystem.IsWindows() ? 0 : 1);
+                    OperatingSystem.IsWindows() && s.Profile == GLContextProfile.Es ? 0 : 1);
                 int ctxFlags = 0;
 #if DEBUG
                 ctxFlags |= SDL.SDL_GL_CONTEXT_DEBUG_FLAG;
@@ -212,6 +212,11 @@ internal partial class Clyde
 
                 if (s.CreationApi == GLContextCreationApi.Egl)
                     WsiShared.EnsureEglAvailable();
+            }
+
+            if (OperatingSystem.IsAndroid())
+            {
+                SDL.SDL_SetHint("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight");
             }
 
             if (parameters.Fullscreen)
@@ -300,7 +305,10 @@ internal partial class Clyde
             SDL.SDL_GL_MakeCurrent(IntPtr.Zero, IntPtr.Zero);
 
             if (parameters.Visible)
+            {
                 SDL.SDL_ShowWindow(window);
+                SDL.SDL_RaiseWindow(window);
+            }
 
             return (window, glContext);
         }
@@ -350,6 +358,8 @@ internal partial class Clyde
             reg.PrevWindowPos = reg.WindowPos = (x, y);
 
             reg.PixelRatio = reg.FramebufferSize / (Vector2)reg.WindowSize;
+
+            SDL.SDL_RaiseWindow(window);
 
             return reg;
         }
@@ -510,6 +520,25 @@ internal partial class Clyde
             }
         }
 
+#if WINDOWS
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static unsafe bool DwmIsCompositionEnabledHelper()
+        {
+            BOOL compositing;
+            return Windows.SUCCEEDED(Windows.DwmIsCompositionEnabled(&compositing)) && compositing;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void DwmFlushHelper(int swapInterval)
+        {
+            var i = swapInterval;
+            while (i-- > 0)
+            {
+                Windows.DwmFlush();
+            }
+        }
+#endif
+
         public unsafe void WindowSwapBuffers(WindowReg window)
         {
             var reg = (Sdl3WindowReg)window;
@@ -528,13 +557,12 @@ internal partial class Clyde
             var dwmFlush = false;
             var swapInterval = 0;
 
-            if (!reg.Fullscreen && reg.SwapInterval > 0)
+            if (OperatingSystem.IsWindows() && !reg.Fullscreen && reg.SwapInterval > 0)
             {
-                BOOL compositing;
                 // 6.2 is Windows 8
                 // https://docs.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ns-wdm-_osversioninfoexw
                 if (OperatingSystem.IsWindowsVersionAtLeast(6, 2)
-                    || Windows.SUCCEEDED(Windows.DwmIsCompositionEnabled(&compositing)) && compositing)
+                    || DwmIsCompositionEnabledHelper())
                 {
                     var curCtx = SDL.SDL_GL_GetCurrentContext();
                     var curWin = SDL.SDL_GL_GetCurrentWindow();
@@ -553,13 +581,9 @@ internal partial class Clyde
             SDL.SDL_GL_SwapWindow(windowPtr);
 
 #if WINDOWS
-            if (dwmFlush)
+            if (OperatingSystem.IsWindows() && dwmFlush)
             {
-                var i = swapInterval;
-                while (i-- > 0)
-                {
-                    Windows.DwmFlush();
-                }
+                DwmFlushHelper(swapInterval);
 
                 SDL.SDL_GL_SetSwapInterval(swapInterval);
             }
@@ -634,7 +658,18 @@ internal partial class Clyde
 
         private static void WinThreadStartTextInput(CmdTextInputStart cmd)
         {
+            if (OperatingSystem.IsAndroid())
+            {
+                var checkFunc = AppDomain.CurrentDomain.GetData("SS14_IS_HARDWARE_KEYBOARD_CONNECTED") as Func<bool>;
+                var isConnected = checkFunc != null ? checkFunc() : ((bool?)AppDomain.CurrentDomain.GetData("SS14_HARDWARE_KEYBOARD_CONNECTED") == true);
+                SDL.SDL_SetHint("SDL_ENABLE_SCREEN_KEYBOARD", isConnected ? "0" : "1");
+            }
+
             SDL.SDL_StartTextInput(cmd.Window);
+            AppDomain.CurrentDomain.SetData("SS14_TEXT_INPUT_ACTIVE", true);
+
+            var dismissAction = AppDomain.CurrentDomain.GetData("SS14_DISMISS_SOFT_KEYBOARD_IF_HARDWARE") as Action;
+            dismissAction?.Invoke();
         }
 
         public void TextInputStop(WindowReg reg)
@@ -645,6 +680,7 @@ internal partial class Clyde
         private static void WinThreadStopTextInput(CmdTextInputStop cmd)
         {
             SDL.SDL_StopTextInput(cmd.Window);
+            AppDomain.CurrentDomain.SetData("SS14_TEXT_INPUT_ACTIVE", false);
         }
 
         public void ClipboardSetText(WindowReg mainWindow, string text)
@@ -687,6 +723,11 @@ internal partial class Clyde
                 var glfwReg = (Sdl3WindowReg)windowReg;
                 if (glfwReg.WindowId == windowId)
                     return windowReg;
+            }
+
+            if (OperatingSystem.IsAndroid() || _clyde._windows.Count == 1)
+            {
+                return _clyde._mainWindow;
             }
 
             return null;
