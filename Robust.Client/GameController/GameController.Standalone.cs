@@ -160,7 +160,15 @@ namespace Robust.Client
             }
 
             DebugTools.AssertNotNull(_mainLoop);
-            _mainLoop!.Run();
+            AppDomain.CurrentDomain.SetData("SS14_ENGINE_READY", true);
+            try
+            {
+                _mainLoop!.Run();
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.SetData("SS14_ENGINE_READY", false);
+            }
 
             CleanupGameThread();
         }

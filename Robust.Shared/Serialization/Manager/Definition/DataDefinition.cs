@@ -47,9 +47,14 @@ namespace Robust.Shared.Serialization.Manager.Definition
             }
         }
 
-        internal readonly PopulateDelegateSignature Populate;
-        internal readonly SerializeDelegateSignature Serialize;
-        internal readonly CopyDelegateSignature CopyTo;
+        private readonly Lazy<PopulateDelegateSignature> _populate;
+        private readonly Lazy<SerializeDelegateSignature> _serialize;
+        private readonly Lazy<CopyDelegateSignature> _copyTo;
+        private readonly Lazy<ImmutableArray<ValidateFieldDelegate>> _fieldValidators;
+
+        internal PopulateDelegateSignature Populate => _populate.Value;
+        internal SerializeDelegateSignature Serialize => _serialize.Value;
+        internal CopyDelegateSignature CopyTo => _copyTo.Value;
 
         [UsedImplicitly]
         internal DataDefinition(SerializationManager manager, bool isRecord)
@@ -88,7 +93,6 @@ namespace Robust.Shared.Serialization.Manager.Definition
             DefaultValues = fieldDefs.Select(f => f.DefaultValue).ToArray();
             var fieldAssigners = new object[BaseFieldDefinitions.Length];
             var fieldAccessors = new object[BaseFieldDefinitions.Length];
-            var fieldValidators = new ValidateFieldDelegate[BaseFieldDefinitions.Length];
 
             var interfaceInfos = new FieldInterfaceInfo[BaseFieldDefinitions.Length];
 
@@ -183,17 +187,27 @@ namespace Robust.Shared.Serialization.Manager.Definition
             FieldAssigners = fieldAssigners.ToImmutableArray();
             FieldAccessors = fieldAccessors.ToImmutableArray();
 
-            for (int i = 0; i < BaseFieldDefinitions.Length; i++)
+            // Android clients load thousands of definitions, but only use some operations.
+            // Generate each delegate on first use and share it across worker threads.
+            _fieldValidators = new Lazy<ImmutableArray<ValidateFieldDelegate>>(() =>
             {
-                //has to be done after fieldinterfaceinfos are done
-                fieldValidators[i] = EmitFieldValidationDelegate(manager, i);
+                var validators = ImmutableArray.CreateBuilder<ValidateFieldDelegate>(BaseFieldDefinitions.Length);
+                for (var i = 0; i < BaseFieldDefinitions.Length; i++)
+                    validators.Add(EmitFieldValidationDelegate(manager, i));
+
+                return validators.MoveToImmutable();
+            });
+            _populate = new Lazy<PopulateDelegateSignature>(() => EmitPopulateDelegate(manager));
+            _serialize = new Lazy<SerializeDelegateSignature>(() => EmitSerializeDelegate(manager));
+            _copyTo = new Lazy<CopyDelegateSignature>(() => EmitCopyDelegate(manager));
+
+            if (!OperatingSystem.IsAndroid())
+            {
+                _ = _fieldValidators.Value;
+                _ = Populate;
+                _ = Serialize;
+                _ = CopyTo;
             }
-
-            FieldValidators = fieldValidators.ToImmutableArray();
-
-            Populate = EmitPopulateDelegate(manager);
-            Serialize = EmitSerializeDelegate(manager);
-            CopyTo = EmitCopyDelegate(manager);
         }
 
         private string[] Duplicates { get; }
@@ -204,7 +218,6 @@ namespace Robust.Shared.Serialization.Manager.Definition
         private ImmutableArray<object> FieldAssigners { get; }
         private ImmutableArray<object> FieldAccessors { get; }
 
-        private ImmutableArray<ValidateFieldDelegate> FieldValidators { get; }
 
         private bool TryGetIndex(string tag, out int index)
         {
@@ -249,7 +262,7 @@ namespace Robust.Shared.Serialization.Manager.Definition
                 var fieldDefinition = BaseFieldDefinitions[i];
                 if (fieldDefinition.Attribute is not IncludeDataFieldAttribute) continue;
 
-                var validationNode = FieldValidators[i](mapping, context);
+                var validationNode = _fieldValidators.Value[i](mapping, context);
                 if (validationNode is ErrorNode errorNode)
                 {
                     validatedMapping.Add(new InconclusiveNode(new ValueDataNode($"<{nameof(IncludeDataFieldAttribute)}={fieldDefinition.FieldInfo.Name}>")), errorNode);
@@ -299,7 +312,7 @@ namespace Robust.Shared.Serialization.Manager.Definition
                 }
                 else
                 {
-                    valNode = FieldValidators[idx](val, context);
+                    valNode = _fieldValidators.Value[idx](val, context);
                 }
 
                 //include node errors override successful nodes on the main datadef
