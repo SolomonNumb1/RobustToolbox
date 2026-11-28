@@ -1,4 +1,5 @@
-﻿using Robust.Client.Graphics;
+using System;
+using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.CustomControls;
@@ -22,22 +23,23 @@ public sealed class DefaultStylesheet
 
         var theme = userInterfaceManager.CurrentTheme;
 
+        var scrollBarWidth = OperatingSystem.IsAndroid() ? 18 : 10;
         var scrollBarNormal = new StyleBoxFlat {
             BackgroundColor = theme.ResolveColorOrSpecified("scrollBarDefault",Color.FromHex("#80808059")),
-            ContentMarginLeftOverride = 10,
-            ContentMarginTopOverride = 10
+            ContentMarginLeftOverride = scrollBarWidth,
+            ContentMarginTopOverride = scrollBarWidth
         };
 
         var scrollBarHovered = new StyleBoxFlat {
             BackgroundColor = theme.ResolveColorOrSpecified("scrollBarHovered",Color.FromHex("#8C8C8C59")),
-            ContentMarginLeftOverride = 10,
-            ContentMarginTopOverride = 10
+            ContentMarginLeftOverride = scrollBarWidth,
+            ContentMarginTopOverride = scrollBarWidth
         };
 
         var scrollBarGrabbed = new StyleBoxFlat {
             BackgroundColor = theme.ResolveColorOrSpecified("scrollBarGrabbed",Color.FromHex("#8C8C8C59")),
-            ContentMarginLeftOverride = 10,
-            ContentMarginTopOverride = 10,
+            ContentMarginLeftOverride = scrollBarWidth,
+            ContentMarginTopOverride = scrollBarWidth,
         };
 
         Stylesheet = new Stylesheet(new StyleRule[]

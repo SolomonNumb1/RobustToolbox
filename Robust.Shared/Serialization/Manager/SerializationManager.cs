@@ -59,8 +59,7 @@ namespace Robust.Shared.Serialization.Manager
             InitializeFlagsAndConstants(flagsTypes, constantsTypes);
             InitializeTypeSerializers(typeSerializers);
 
-            // This is a bag, not a hash set.
-            // Duplicates are fine since the CWT<,> won't re-run the constructor if it's already in there.
+            // Type discovery can register a definition through several attributes.
             var registrations = new ConcurrentBag<Type>();
             var records = new ConcurrentDictionary<Type, byte>();
 
@@ -110,7 +109,7 @@ namespace Robust.Shared.Serialization.Manager
 
             var sawmill = Logger.GetSawmill(LogCategory);
 
-            Parallel.ForEach(registrations, type =>
+            Parallel.ForEach(registrations.Distinct(), type =>
             {
                 if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
                 {
