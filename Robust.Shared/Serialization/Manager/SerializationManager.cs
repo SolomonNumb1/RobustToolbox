@@ -101,7 +101,12 @@ namespace Robust.Shared.Serialization.Manager
                 }
             }
 
-            Parallel.ForEach(_reflectionManager.FindAllTypes(), type =>
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = OperatingSystem.IsAndroid() ? 2 : -1
+            };
+
+            Parallel.ForEach(_reflectionManager.FindAllTypes(), parallelOptions, type =>
             {
                 if (meansDataDef.Any(type.IsDefined))
                     registrations.Add(type);
@@ -112,26 +117,43 @@ namespace Robust.Shared.Serialization.Manager
 
             var sawmill = Logger.GetSawmill(LogCategory);
 
-            Parallel.ForEach(registrations, type =>
+            void RegisterDataDefinitionType(Type type)
             {
-                if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
+                try
                 {
-                    sawmill.Debug(
-                        $"Skipping registering data definition for type {type} since it is abstract or an interface");
-                    return;
-                }
+                    if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
+                    {
+                        sawmill.Debug(
+                            $"Skipping registering data definition for type {type} since it is abstract or an interface");
+                        return;
+                    }
 
-                var isRecord = records.ContainsKey(type);
-                if (!type.IsValueType && !isRecord && !type.HasParameterlessConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    var isRecord = records.ContainsKey(type);
+                    if (!type.IsValueType && !isRecord && !type.HasParameterlessConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    {
+                        // If someone attempts to save or load an entity that uses this DataDefinition, this will lead to errors.
+                        sawmill.Warning(
+                            $"Skipping registering data definition for type {type} since it has no parameterless ctor");
+                        return;
+                    }
+                    _dataDefinitions.GetOrAdd(type, static (t, s) => s.Item1.CreateDataDefinition(t, s.isRecord), (this, isRecord));
+                }
+                catch (Exception ex)
                 {
-                    // If someone attempts to save or load an entity that uses this DataDefinition, this will lead to errors.
-                    sawmill.Warning(
-                        $"Skipping registering data definition for type {type} since it has no parameterless ctor");
-                    return;
+                    sawmill.Warning($"Skipping incompatible component/definition for {type}: {ex.Message}");
                 }
+            }
 
-                _dataDefinitions.GetOrAdd(type, static (t, s) => s.Item1.CreateDataDefinition(t, s.isRecord), (this, isRecord));
-            });
+            // ROBUST_ANDROID_MAIN_THREAD_DEFS
+            if (OperatingSystem.IsAndroid())
+            {
+                foreach (var type in registrations)
+                    RegisterDataDefinitionType(type);
+            }
+            else
+            {
+                Parallel.ForEach(registrations, RegisterDataDefinitionType);
+            }
 
             var duplicateErrors = new StringBuilder();
             var invalidIncludes = new StringBuilder();
