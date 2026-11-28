@@ -1207,7 +1207,7 @@ namespace Robust.Shared
         /// Scale multiplier for on-screen touch controls.
         /// </summary>
         public static readonly CVarDef<float> MobileControlsScale =
-            CVarDef.Create("mobile.controls_scale", 1.15f, CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("mobile.controls_scale", 2.0f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// Persistent custom layout positions for on-screen touch controls.
