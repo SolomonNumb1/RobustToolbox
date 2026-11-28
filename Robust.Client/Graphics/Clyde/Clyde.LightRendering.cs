@@ -33,7 +33,7 @@ namespace Robust.Client.Graphics.Clyde
 
         // Horizontal width, in pixels, of the shadow maps used to render FOV.
         // I figured this was more accuracy sensitive than lights so resolution is significantly higher.
-        private static int FovMapSize => OperatingSystem.IsAndroid() ? 512 : 2048;
+        private const int FovMapSize = 2048;
 
         private ClydeShaderInstance _fovDebugShaderInstance = default!;
 
