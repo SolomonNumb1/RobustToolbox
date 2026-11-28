@@ -167,7 +167,7 @@ namespace Robust.Shared.Serialization.Manager
                 }
             });
 
-            Parallel.ForEach(registrations, parallelOptions, type =>
+            void RegisterDataDefinitionType(Type type)
             {
                 try
                 {
@@ -199,7 +199,18 @@ namespace Robust.Shared.Serialization.Manager
                 {
                     sawmill.Warning($"Skipping incompatible component/definition for {type}: {ex.Message}");
                 }
-            });
+            }
+
+            // ROBUST_ANDROID_MAIN_THREAD_DEFS
+            if (OperatingSystem.IsAndroid())
+            {
+                foreach (var type in registrations)
+                    RegisterDataDefinitionType(type);
+            }
+            else
+            {
+                Parallel.ForEach(registrations, parallelOptions, RegisterDataDefinitionType);
+            }
 
             var duplicateErrors = new StringBuilder();
             var invalidIncludes = new StringBuilder();
