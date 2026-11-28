@@ -265,7 +265,14 @@ namespace Robust.Client
 
             if (_configurationManager.GetCVar(CVars.SysGCCollectStart))
             {
-                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                try
+                {
+                    GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    // LargeObjectHeapCompactionMode is not supported on Android/Mono.
+                }
                 GC.Collect();
             }
 
@@ -357,7 +364,79 @@ namespace Robust.Client
                 return false;
             }
 
+            LogDebugInit($"[LoadModules] called. _modLoader type: {_modLoader.GetType().FullName}");
+
+            if (_modLoader is BaseModLoader baseModLoader)
+            {
+                LogDebugInit("[LoadModules] _modLoader is BaseModLoader");
+                if (!baseModLoader.LoadedModules.Any(m => m.GetName().Name == "Content.Shared"))
+                {
+                    try
+                    {
+                        var contentShared = System.Reflection.Assembly.Load("Content.Shared");
+                        LogDebugInit($"[LoadModules] Loaded fallback Content.Shared: {contentShared != null}");
+                        if (contentShared != null)
+                        {
+                            LogDebugInit("[LoadModules] Registering fallback Content.Shared from APK");
+                            baseModLoader.RegisterAlreadyLoadedAssembly(contentShared);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogDebugInit($"[LoadModules] Exception for Content.Shared: {ex}");
+                        _logger.Warning($"Could not load/register Content.Shared assembly: {ex}");
+                    }
+                }
+                else
+                {
+                    LogDebugInit("[LoadModules] Content.Shared already loaded from mount zip.");
+                }
+
+                if (!baseModLoader.LoadedModules.Any(m => m.GetName().Name == "Content.Client"))
+                {
+                    try
+                    {
+                        var contentClient = System.Reflection.Assembly.Load("Content.Client");
+                        LogDebugInit($"[LoadModules] Loaded fallback Content.Client: {contentClient != null}");
+                        if (contentClient != null)
+                        {
+                            LogDebugInit("[LoadModules] Registering fallback Content.Client from APK");
+                            baseModLoader.RegisterAlreadyLoadedAssembly(contentClient);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogDebugInit($"[LoadModules] Exception for Content.Client: {ex}");
+                        _logger.Warning($"Could not load/register Content.Client assembly: {ex}");
+                    }
+                }
+                else
+                {
+                    LogDebugInit("[LoadModules] Content.Client already loaded from mount zip.");
+                }
+            }
+            else
+            {
+                LogDebugInit("[LoadModules] _modLoader is NOT BaseModLoader!");
+            }
+
             return true;
+        }
+
+        private void LogDebugInit(string message)
+        {
+            if (OperatingSystem.IsAndroid())
+            {
+                try
+                {
+                    System.IO.File.AppendAllText("/data/data/io.spacestation14.android/files/debug_init.txt", message + "\n");
+                }
+                catch {}
+            }
+            else
+            {
+                _logger.Debug(message);
+            }
         }
 
         internal bool StartupSystemSplash(
@@ -481,6 +560,7 @@ namespace Robust.Client
             _clyde.KeyUp += KeyUp;
             _clyde.KeyDown += KeyDown;
             _clyde.MouseWheel += MouseWheel;
+            _clyde.TouchFinger += TouchFinger;
             _clyde.CloseWindow += args =>
             {
                 if (args.Window == _clyde.MainWindow)

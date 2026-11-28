@@ -82,35 +82,42 @@ namespace Robust.Shared.Serialization.TypeSerializers.Implementations
 
                 Component comp;
                 var tuple = (inst: this, type: registration.Type, serialization: serializationManager, hookCtx, context);
-                if (CacheComponents)
+                try
                 {
-                    comp = _cache.GetOrAdd(
-                        componentMapping,
-                        static (componentMapping, tuple) => ReadComponent(
-                            tuple.inst,
+                    if (CacheComponents)
+                    {
+                        comp = _cache.GetOrAdd(
                             componentMapping,
-                            tuple.type,
-                            tuple.serialization,
-                            tuple.hookCtx,
-                            tuple.context
-                        ),
-                        tuple
-                    );
-                }
-                else
-                {
-                    comp = ReadComponent(
-                        this,
-                        componentMapping,
-                        registration.Type,
-                        serializationManager,
-                        hookCtx,
-                        context
-                    );
-                }
+                            static (componentMapping, tuple) => ReadComponent(
+                                tuple.inst,
+                                componentMapping,
+                                tuple.type,
+                                tuple.serialization,
+                                tuple.hookCtx,
+                                tuple.context
+                            ),
+                            tuple
+                        );
+                    }
+                    else
+                    {
+                        comp = ReadComponent(
+                            this,
+                            componentMapping,
+                            registration.Type,
+                            serializationManager,
+                            hookCtx,
+                            context
+                        );
+                    }
 
-                // The full YAML mapping is already retained by PrototypeManager.
-                components[compType] = new ComponentRegistryEntry(comp);
+                    // The full YAML mapping is already retained by PrototypeManager.
+                    components[compType] = new ComponentRegistryEntry(comp);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"Failed to deserialize component '{compType}' in prototype: {ex.Message}");
+                }
             }
 
             return components;
@@ -279,6 +286,11 @@ namespace Robust.Shared.Serialization.TypeSerializers.Implementations
             SerializationHookContext hookCtx,
             ISerializationContext? context)
         {
+            if (type.Name == "IconSmoothComponent")
+            {
+                AdaptIconSmoothMapping(mapping);
+            }
+
             var comp = (Component) inst._dynamicTypeFactoryInternal.CreateInstanceUnchecked(type, inject: false);
 #pragma warning disable CS0618 // Type or member is obsolete
             comp = comp.Instantiate();
@@ -286,6 +298,36 @@ namespace Robust.Shared.Serialization.TypeSerializers.Implementations
             comp.ReadComp(ref comp, mapping, serializationManager, hookCtx, context);
             SerializationManager.TryRunAfterHook(comp, hookCtx);
             return comp;
+        }
+
+        private static void AdaptIconSmoothMapping(MappingDataNode mapping)
+        {
+            if (!mapping.Has("base"))
+            {
+                if (mapping.TryGet("states", out var statesNode))
+                {
+                    if (statesNode is MappingDataNode statesMap && statesMap.TryGet("base", out var baseNode))
+                    {
+                        mapping.Add("base", baseNode);
+                    }
+                    else if (statesNode is SequenceDataNode statesSeq)
+                    {
+                        foreach (var item in statesSeq)
+                        {
+                            if (item is MappingDataNode itemMap && itemMap.TryGet("base", out var bNode))
+                            {
+                                mapping.Add("base", bNode);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (!mapping.Has("base") && !mapping.Has("mode"))
+                {
+                    mapping.Add("mode", new ValueDataNode("NoSprite"));
+                }
+            }
         }
 
         void IPostInjectInit.PostInject()
