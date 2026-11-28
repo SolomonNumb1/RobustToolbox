@@ -72,7 +72,20 @@ namespace Robust.Shared.Reflection
 
             foreach (var type in _getAllTypesCache)
             {
-                if (!baseType.IsAssignableFrom(type) || type.IsAbstract)
+                bool isAbstract;
+                try
+                {
+                    if (!baseType.IsAssignableFrom(type))
+                        continue;
+                    isAbstract = type.IsAbstract;
+                }
+                catch (Exception e)
+                {
+                    _logMan.GetSawmill("reflection").Warning($"ReflectionManager: Skipping invalid type {type}: {e.Message}");
+                    continue;
+                }
+
+                if (isAbstract)
                     continue;
 
                 if (baseType == type && !inclusive)
@@ -96,7 +109,20 @@ namespace Robust.Shared.Reflection
 
             foreach (var assembly in assemblies)
             {
-                var types = assembly.GetTypes();
+                Type[] types;
+                try
+                {
+                    types = assembly.GetTypes();
+                }
+                catch (ReflectionTypeLoadException e)
+                {
+                    types = e.Types.Where(t => t != null).ToArray()!;
+                }
+                catch (Exception e)
+                {
+                    _logMan.GetSawmill("reflection").Warning($"ReflectionManager: Skipping invalid assembly {assembly}: {e.Message}");
+                    types = Type.EmptyTypes;
+                }
                 typeSets.Add(types);
                 totalLength += types.Length;
             }
@@ -107,12 +133,20 @@ namespace Robust.Shared.Reflection
             {
                 foreach (var type in typeSet)
                 {
-                    var attribute = (ReflectAttribute?)Attribute.GetCustomAttribute(type, typeof(ReflectAttribute));
+                    try
+                    {
+                        var attribute = (ReflectAttribute?)Attribute.GetCustomAttribute(type, typeof(ReflectAttribute));
 
-                    if (!(attribute?.Discoverable ?? ReflectAttribute.DEFAULT_DISCOVERABLE))
-                        continue;
+                        if (!(attribute?.Discoverable ?? ReflectAttribute.DEFAULT_DISCOVERABLE))
+                            continue;
 
-                    _getAllTypesCache.Add(type);
+                        _getAllTypesCache.Add(type);
+                    }
+                    catch (Exception ex) when (OperatingSystem.IsAndroid() &&
+                        ex is (TypeLoadException or ReflectionTypeLoadException or MissingMemberException))
+                    {
+                        _logMan.GetSawmill("reflection").Warning($"Could not inspect {type}: {ex.Message}");
+                    }
                 }
             }
         }

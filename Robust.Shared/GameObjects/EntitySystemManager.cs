@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -136,6 +136,7 @@ namespace Robust.Shared.GameObjects
         }
 
         /// <inheritdoc />
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public void Initialize(bool discover = true)
         {
             // Tempted to make this an assert
@@ -209,13 +210,38 @@ namespace Robust.Shared.GameObjects
 
             SystemDependencyCollection.BuildGraph();
 
-            foreach (var systemType in _systemTypes)
+            var failedSystems = new HashSet<Type>();
+            foreach (var systemType in _systemTypes.ToArray())
             {
-                var system = (IEntitySystem)SystemDependencyCollection.ResolveType(systemType);
-                system.Initialize();
-                if (system is EntitySystem entitySystem)
-                    entitySystem.AutoSubscriptions();
-                SystemLoaded?.Invoke(this, new SystemChangedArgs(system));
+                try
+                {
+                    if (!SystemDependencyCollection.TryResolveType(systemType, out var sysObj))
+                    {
+                        failedSystems.Add(systemType);
+                        continue;
+                    }
+
+                    var system = (IEntitySystem)sysObj;
+                    system.Initialize();
+                    if (system is EntitySystem entitySystem)
+                        entitySystem.AutoSubscriptions();
+                    SystemLoaded?.Invoke(this, new SystemChangedArgs(system));
+                }
+                catch (Exception ex)
+                {
+                    _sawmill.Error($"[MonoPort] Сбой при Initialize/AutoSubscriptions системы {systemType.FullName}: {ex}");
+                    failedSystems.Add(systemType);
+                }
+            }
+
+            // Удаляем упавшие системы, чтобы они не сломали CalculateUpdateOrder и TickUpdate
+            if (failedSystems.Count > 0)
+            {
+                _systemTypes.RemoveAll(t => failedSystems.Contains(t));
+                foreach (var kv in subTypes.Where(kv => failedSystems.Contains(kv.Value) || failedSystems.Contains(kv.Key)).ToList())
+                {
+                    subTypes.Remove(kv.Key);
+                }
             }
 
             // Create update order for entity systems.
@@ -272,16 +298,14 @@ namespace Robust.Shared.GameObjects
             {
                 foreach (var after in node.Value.UpdatesAfter)
                 {
-                    var system = typeToNode[after];
-
-                    system.Dependant.Add(node);
+                    if (typeToNode.TryGetValue(after, out var system))
+                        system.Dependant.Add(node);
                 }
 
                 foreach (var before in node.Value.UpdatesBefore)
                 {
-                    var system = typeToNode[before];
-
-                    node.Dependant.Add(system);
+                    if (typeToNode.TryGetValue(before, out var system))
+                        node.Dependant.Add(system);
                 }
             }
 
@@ -293,12 +317,21 @@ namespace Robust.Shared.GameObjects
         }
 
         private static IEnumerable<Type> GetBaseTypes(Type type) {
-            if(type.BaseType == null) return type.GetInterfaces();
+            Type? baseType = null;
+            Type[] interfaces = Type.EmptyTypes;
+            try
+            {
+                baseType = type.BaseType;
+                interfaces = type.GetInterfaces();
+            }
+            catch {}
 
-            return Enumerable.Repeat(type.BaseType, 1)
-                .Concat(type.GetInterfaces())
-                .Concat(type.GetInterfaces().SelectMany<Type, Type>(GetBaseTypes))
-                .Concat(GetBaseTypes(type.BaseType));
+            if(baseType == null) return interfaces;
+
+            return Enumerable.Repeat(baseType, 1)
+                .Concat(interfaces)
+                .Concat(interfaces.SelectMany<Type, Type>(GetBaseTypes))
+                .Concat(GetBaseTypes(baseType));
         }
 
         /// <inheritdoc />

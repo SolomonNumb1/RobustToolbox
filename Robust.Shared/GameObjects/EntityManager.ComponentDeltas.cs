@@ -30,6 +30,12 @@ public abstract partial class EntityManager
         return fields;
     }
 
+    [Obsolete("Use GetModifiedAspects instead")]
+    public uint GetModifiedFields(IComponentDelta delta, GameTick fromTick)
+    {
+        return (uint) GetModifiedAspects(delta, fromTick);
+    }
+
     public void DirtyField(EntityUid uid, IComponentDelta comp, string fieldName, MetaDataComponent? metadata = null)
     {
         var compReg = ComponentFactory.GetRegistration(comp);
@@ -87,6 +93,16 @@ public abstract partial class EntityManager
 /// </summary>
 public partial interface IComponentDelta : IComponent
 {
+    /// <summary>
+    /// Backwards compatibility for older Robust content (serv4)
+    /// </summary>
+    public IComponentDelta Instantiate() => default!;
+
+    /// <summary>
+    /// Track last time a field was dirtied. (Legacy alias for LastUnclassifiedDirty)
+    /// </summary>
+    public GameTick LastFieldUpdate { get => LastUnclassifiedDirty; set => LastUnclassifiedDirty = value; }
+
     /// <summary>
     /// The last unclassified modification to this component.
     /// </summary>
