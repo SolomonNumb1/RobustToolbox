@@ -37,9 +37,9 @@ public sealed partial class PojavActionButton : Control
     public string Text
     {
         get => _label.Text ?? string.Empty;
-        set => _label.Text = IsCustom ? value : RussianLabel(value);
+        set => _label.Text = value;
     }
-    private static string RussianLabel(string value) => value switch { "USE" => "ПРИМ.", "INTER" => "ДЕЙСТ.", "SEC" => "ПКМ", "HAND" => "РУКА", "DROP" => "ВЫЛОЖ.", "PULL" => "ТЯНУТЬ", "EXAM" => "ОСМОТР", "BAG" => "РЮКЗАК", "THROW" => "БРОСОК", "KEYB" => "КЛАВ.", "EDIT" => "ПРАВКА", "DONE" => "ГОТОВО", "HIDE" => "СКРЫТЬ", "SHOW" => "ПОКАЗ.", _ => value };
+
     public Color AccentColor { get; set; } = new Color(210, 210, 210);
     public bool IsToggle { get; set; }
     public bool IsToggled { get; set; }
@@ -79,17 +79,26 @@ public sealed partial class PojavActionButton : Control
 
         _label = new Label
         {
-            Text = isCustom ? text : RussianLabel(text),
+            Text = text,
             HorizontalAlignment = HAlignment.Center,
             VerticalAlignment = VAlignment.Center,
+            Align = Label.AlignMode.Center,
+            VAlign = Label.VAlignMode.Center,
             FontColorOverride = Color.White,
             MouseFilter = MouseFilterMode.Ignore
         };
         AddChild(_label);
     }
 
+    protected override Vector2 MeasureOverride(Vector2 availableSize)
+    {
+        _label.Measure(availableSize);
+        return base.MeasureOverride(availableSize);
+    }
+
     protected override Vector2 ArrangeOverride(Vector2 finalSize)
     {
+        _label.Measure(finalSize);
         _label.Arrange(new UIBox2(Vector2.Zero, finalSize));
         return finalSize;
     }
@@ -332,8 +341,12 @@ public sealed partial class PojavActionButton : Control
     {
         base.Draw(handle);
 
-        var center = Size / 2f;
-        var radius = MathF.Min(Size.X, Size.Y) / 2f - 1.5f;
+        var s = UIScale;
+        var pixelSize = (Vector2)PixelSize;
+        var center = pixelSize / 2f;
+        var radius = MathF.Min(pixelSize.X, pixelSize.Y) / 2f - 1.5f * s;
+        if (radius <= 0f)
+            return;
         var active = _isPressed || IsToggled;
 
         var bg = active
@@ -344,7 +357,7 @@ public sealed partial class PojavActionButton : Control
             ? new Color(255, 215, 0, 240)
             : (active ? Color.White : new Color(AccentColor.R, AccentColor.G, AccentColor.B, 0.65f));
 
-        var drawRadius = active ? (radius - 1f) : radius;
+        var drawRadius = active ? MathF.Max(1f, radius - 1f * s) : radius;
 
         handle.DrawCircle(center, drawRadius, bg, true);
         handle.DrawCircle(center, drawRadius, border, false);
@@ -357,13 +370,13 @@ public sealed partial class PojavActionButton : Control
         if (IsToggle && IsToggled)
         {
             var badgePos = center + new Vector2(radius * 0.6f, -radius * 0.6f);
-            handle.DrawCircle(badgePos, 4f, Color.White, true);
-            handle.DrawCircle(badgePos, 2.5f, new Color(46, 204, 113), true);
+            handle.DrawCircle(badgePos, 4f * s, Color.White, true);
+            handle.DrawCircle(badgePos, 2.5f * s, new Color(46, 204, 113), true);
         }
 
         if (IsEditMode)
         {
-            var box = UIBox2.FromDimensions(Vector2.Zero, Size);
+            var box = UIBox2.FromDimensions(Vector2.Zero, pixelSize);
             handle.DrawRect(box, new Color(255, 215, 0, 140), false);
         }
     }
