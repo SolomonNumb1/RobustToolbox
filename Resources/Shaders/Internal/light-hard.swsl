@@ -3,9 +3,10 @@
 highp float createOcclusion(highp vec2 diff)
 {
     highp float ourDist = length(diff);
+    if (ourDist < 0.0001) return 1.0;
 
     highp vec2 occlDist = occludeDepth(diff, shadowMap, lightIndex);
 
-    return smoothstep(0.1, 1.0, ChebyshevUpperBound(occlDist, ourDist));
+    return clamp(smoothstep(0.1, 1.0, ChebyshevUpperBound(occlDist, ourDist)), 0.0, 1.0);
 }
 

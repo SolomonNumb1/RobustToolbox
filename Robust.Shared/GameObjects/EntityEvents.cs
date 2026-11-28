@@ -51,7 +51,7 @@ namespace Robust.Shared.GameObjects
         public ICommonSession SenderSession { get; }
     }
 
-    internal readonly struct EntitySessionMessage<T>
+    internal sealed class EntitySessionMessage<T>
     {
         public EntitySessionMessage(EntitySessionEventArgs eventArgs, T message)
         {

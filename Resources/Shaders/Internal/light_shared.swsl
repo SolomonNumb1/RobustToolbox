@@ -4,8 +4,6 @@ preset raw;
 
 const highp float LIGHTING_HEIGHT = 1.0;
 
-const highp float g_MinVariance = 0.0;
-
 varying highp vec2 worldPosition;
 
 uniform highp vec4 lightColor;
@@ -44,10 +42,11 @@ void fragment()
     // Totally not hacky PCF on top of VSM.
     highp float occlusion = lightIndex < 0.0 ? 1.0 : createOcclusion(diff);
 
-    if (occlusion == 0.0)
+    if (!(occlusion > 0.0))
     {
         discard;
     }
+    occlusion = clamp(occlusion, 0.0, 1.0);
 
     // Note that if this calculation changes in the future, then LightLevelSystem.GetColourFromLight should also be updated
 
@@ -64,6 +63,6 @@ void fragment()
     val *= lightPower;
     val *= mask;
 
-    COLOR = vec4(lightColor.rgb, val * occlusion);
+    COLOR = vec4(lightColor.rgb, clamp(val * occlusion, 0.0, 10.0));
 }
 
