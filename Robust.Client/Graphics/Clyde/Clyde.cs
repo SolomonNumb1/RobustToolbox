@@ -294,7 +294,7 @@ namespace Robust.Client.Graphics.Clyde
                 _windowing!.GetDescription());
 
             IsBlending = true;
-            if (_hasGLSrgb && !_isGLES)
+            if (_hasGLSrgb && (!_isGLES || _hasGLSrgbWriteControl))
             {
                 GL.Enable(EnableCap.FramebufferSrgb);
                 CheckGlError();
