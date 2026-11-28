@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using Robust.Shared.GameObjects;
@@ -16,7 +16,7 @@ public interface ISerializationGenerated<T> : ISerializationGenerated
 {
     /// <seealso cref="ISerializationManager.CreateCopy"/>
     [Obsolete("Use ISerializationManager.CreateCopy instead")]
-    T Instantiate();
+    T Instantiate() => default!;
 
     /// <seealso cref="ISerializationManager.CreateCopy"/>
     [Obsolete("Use ISerializationManager.CreateCopy instead")]
@@ -39,6 +39,17 @@ public interface ISerializationGenerated<T> : ISerializationGenerated
         ISerializationManager serialization,
         SerializationHookContext hookCtx,
         ISerializationContext? context = null);
+
+    /// <seealso cref="ISerializationManager.CopyTo"/>
+    [Obsolete("Use ISerializationManager.CopyTo instead")]
+    void InternalCopy(
+        ref T target,
+        ISerializationManager serialization,
+        SerializationHookContext hookCtx,
+        ISerializationContext? context = null)
+    {
+        Copy(ref target, serialization, hookCtx, context);
+    }
 
     /// <seealso cref="ISerializationManager.Read"/>
     [Obsolete("Use ISerializationManager.Read instead")]
