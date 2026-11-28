@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -41,12 +41,12 @@ namespace Robust.Shared.ContentPack
                 // Nothing to check here since the ResourceManager handles checking permissions.
             }
 
-            /// <inheritdoc />
             public bool TryGetFile(ResPath relPath, [NotNullWhen(true)] out Stream? stream)
             {
                 var path = GetPath(relPath);
                 CheckPathCasing(relPath);
 
+                var exists = File.Exists(path);
                 var ret = FileHelper.TryOpenFileRead(path, out var fStream);
                 stream = fStream;
                 return ret;
@@ -63,7 +63,6 @@ namespace Robust.Shared.ContentPack
                 return PathHelpers.SafeGetResourcePath(_directory.FullName, relPath);
             }
 
-            /// <inheritdoc />
             public IEnumerable<ResPath> FindFiles(ResPath path)
             {
                 var fullPath = GetPath(path);
@@ -72,7 +71,17 @@ namespace Robust.Shared.ContentPack
                     yield break;
                 }
 
-                var paths = PathHelpers.GetFiles(fullPath);
+                IEnumerable<string> paths;
+                try
+                {
+                    paths = PathHelpers.GetFiles(fullPath);
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    var debugLog = "/data/user/0/io.ss14.touch.fobos276/files/debug.txt";
+                    File.AppendAllText(debugLog, $"DirLoader.FindFiles CRASH: fullPath='{fullPath}', relSysPath='{path.ToRelativeSystemPath()}', Ex={ex}\n");
+                    throw new UnauthorizedAccessException($"FindFiles crashed on fullPath='{fullPath}'", ex);
+                }
 
                 // GetFiles returns full paths, we want them relative to root
                 foreach (var filePath in paths)
