@@ -31,6 +31,8 @@ namespace Robust.Shared.ContentPack
             return Mods.Select(p => p.GameAssembly).Single(p => p.GetName().Name == name);
         }
 
+        public void RegisterAlreadyLoadedAssembly(Assembly assembly) => InitMod(assembly);
+
         protected void InitMod(Assembly assembly)
         {
             var mod = new ModInfo(assembly);
