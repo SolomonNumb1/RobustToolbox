@@ -1136,15 +1136,17 @@ namespace Robust.Shared.Network
             }
             catch (InvalidCastException ice)
             {
-                if (_logPacketIssues)
-                    _logger.Error($"{msg.SenderConnection.RemoteEndPoint}: Wrong deserialization of {type.Name} packet:\n{ice}");
+                var err = $"{msg.SenderConnection.RemoteEndPoint}: Wrong deserialization of {type.Name} packet:\n{ice}";
+                _logger.Error(err);
+                try { System.IO.File.AppendAllText("/data/data/io.spacestation14.android/files/connect_log.txt", $"{DateTime.UtcNow:O} {err}\n"); } catch {}
                 channel.Disconnect("Failed to deserialize packet.", false);
                 return true;
             }
             catch (Exception e) // yes, we want to catch ALL exeptions for security
             {
-                if (_logPacketIssues)
-                    _logger.Error($"{msg.SenderConnection.RemoteEndPoint}: Failed to deserialize {type.Name} packet:\n{e}");
+                var err = $"{msg.SenderConnection.RemoteEndPoint}: Failed to deserialize {type.Name} packet:\n{e}";
+                _logger.Error(err);
+                try { System.IO.File.AppendAllText("/data/data/io.spacestation14.android/files/connect_log.txt", $"{DateTime.UtcNow:O} {err}\n"); } catch {}
                 channel.Disconnect("Failed to deserialize packet.", false);
                 return true;
             }
