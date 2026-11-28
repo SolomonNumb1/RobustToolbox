@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -42,9 +42,9 @@ namespace Robust.Shared.ContentPack
         /// <exception cref="FileNotFoundException">Thrown if <paramref name="pack"/> does not exist on disk.</exception>
         /// <exception cref="ArgumentException">Thrown if <paramref name="prefix"/> is not rooted.</exception>
         /// <exception cref="ArgumentNullException">Thrown if <paramref name="pack"/> is null.</exception>
-        void MountContentPack(string pack, ResPath? prefix = null);
+        void MountContentPack(string pack, ResPath? prefix = null, Func<string, bool>? filter = null);
 
-        void MountContentPack(Stream zipStream, ResPath? prefix = null);
+        void MountContentPack(Stream zipStream, ResPath? prefix = null, Func<string, bool>? filter = null);
 
         /// <summary>
         ///     Adds a directory to search inside of to the VFS. The directory is relative to

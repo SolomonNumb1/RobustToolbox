@@ -183,23 +183,53 @@ namespace Robust.Shared.Utility
 
         public static bool HasCustomAttribute<T>(this MemberInfo memberInfo) where T : Attribute
         {
-            return memberInfo.GetCustomAttribute<T>() != null;
+            try
+            {
+                return memberInfo.GetCustomAttribute<T>() != null;
+            }
+            catch (TypeLoadException)
+            {
+                return false;
+            }
         }
 
         public static bool HasCustomAttribute<T>(this ParameterInfo memberInfo) where T : Attribute
         {
-            return memberInfo.GetCustomAttribute<T>() != null;
+            try
+            {
+                return memberInfo.GetCustomAttribute<T>() != null;
+            }
+            catch (TypeLoadException)
+            {
+                return false;
+            }
         }
 
         public static bool TryGetCustomAttribute<T>(this MemberInfo memberInfo, [NotNullWhen(true)] out T? attribute)
             where T : Attribute
         {
-            return (attribute = memberInfo.GetCustomAttribute<T>()) != null;
+            try
+            {
+                return (attribute = memberInfo.GetCustomAttribute<T>()) != null;
+            }
+            catch (TypeLoadException)
+            {
+                attribute = null;
+                return false;
+            }
         }
 
         public static bool TryGetCustomAttribute(this MemberInfo memberInfo, Type type, [NotNullWhen(true)] out Attribute? attribute)
         {
-            return (attribute = memberInfo.GetCustomAttribute(type)) != null;
+            try
+            {
+                return (attribute = memberInfo.GetCustomAttribute(type)) != null;
+            }
+            catch (TypeLoadException)
+            {
+                attribute = null;
+                return false;
+            }
         }
 
         internal static bool HasParameterlessConstructor(this Type type, BindingFlags flags = BindingFlags.Instance | BindingFlags.Public)

@@ -102,7 +102,11 @@ public partial class PrototypeManager
 
         var sawmill = _logManager.GetSawmill("eng");
 
-        var results = streams.AsParallel()
+        var files = streams.AsParallel();
+        if (OperatingSystem.IsAndroid())
+            files = files.WithDegreeOfParallelism(2);
+
+        var results = files
             .Select<ResPath, (ResPath, IEnumerable<ExtractedMappingData>)>(file =>
             {
                 try
