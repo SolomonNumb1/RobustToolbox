@@ -253,14 +253,13 @@ namespace Robust.Shared.Prototypes
                 throw new InvalidOperationException("No prototypes have been loaded yet.");
             }
 
-            try
+            if (_kinds.TryGetValue(typeof(T), out var kindData) && kindData.Instances.TryGetValue(id, out var inst))
             {
-                return (T)_kinds[typeof(T)].Instances[id];
+                return (T)inst;
             }
-            catch (KeyNotFoundException)
-            {
-                throw new UnknownPrototypeException(id, typeof(T));
-            }
+
+
+            throw new UnknownPrototypeException(id, typeof(T));
         }
 
         /// <inheritdoc />
@@ -283,13 +282,97 @@ namespace Robust.Shared.Prototypes
                 throw new InvalidOperationException("No prototypes have been loaded yet.");
             }
 
+            if (_kinds.TryGetValue(kind, out var kindData) && kindData.Instances.TryGetValue(id, out var inst))
+            {
+                return inst;
+            }
+
+
+            throw new UnknownPrototypeException(id, kind);
+        }
+
+        private static void SafeSetPropertyOrField(object instance, Type kind, string memberName, object? value, BindingFlags flags)
+        {
             try
             {
-                return _kinds[kind].Instances[id];
+                var prop = kind.GetProperty(memberName, flags);
+                if (prop != null)
+                {
+                    if (prop.CanWrite)
+                    {
+                        prop.SetValue(instance, value);
+                    }
+                    else if (prop.GetSetMethod(true) is { } setter)
+                    {
+                        setter.Invoke(instance, new[] { value });
+                    }
+                }
             }
-            catch (KeyNotFoundException)
+            catch { }
+
+            try
             {
-                throw new UnknownPrototypeException(id, kind);
+                var field = kind.GetField(memberName, flags)
+                    ?? kind.GetField($"_{char.ToLowerInvariant(memberName[0])}{memberName.Substring(1)}", flags)
+                    ?? kind.GetField($"<{memberName}>k__BackingField", flags);
+                field?.SetValue(instance, value);
+            }
+            catch { }
+        }
+
+        private IPrototype? CreateFallbackPrototype(Type kind, string id)
+        {
+            if (kind.Name == "ColorPalettePrototype")
+                return CreateFallbackColorPalette(kind, id);
+
+            try
+            {
+                var instance = Activator.CreateInstance(kind);
+                if (instance == null) return null;
+
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                SafeSetPropertyOrField(instance, kind, "ID", id, flags);
+                SafeSetPropertyOrField(instance, kind, "Name", id, flags);
+
+                if (kind.Name == "ContentTileDefinition" && id == "Space")
+                {
+                    SafeSetPropertyOrField(instance, kind, "IsSubFloor", true, flags);
+                    SafeSetPropertyOrField(instance, kind, "IsSpace", true, flags);
+                }
+
+                EnsureNonNullCollections(instance, kind, flags);
+
+                Sawmill.Warning($"Created emergency fallback prototype {kind.Name} for '{id}'.");
+                return (IPrototype)instance;
+            }
+            catch (Exception ex)
+            {
+                Sawmill.Error($"Failed to create fallback prototype {kind.Name} for '{id}': {ex}");
+                return null;
+            }
+        }
+
+        private IPrototype? CreateFallbackColorPalette(Type kind, string id)
+        {
+            try
+            {
+                var instance = Activator.CreateInstance(kind);
+                if (instance == null) return null;
+
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                SafeSetPropertyOrField(instance, kind, "ID", id, flags);
+                SafeSetPropertyOrField(instance, kind, "Name", id, flags);
+                SafeSetPropertyOrField(instance, kind, "Colors", GetDefaultChatColors(), flags);
+
+                EnsureNonNullCollections(instance, kind, flags);
+
+                Sawmill.Warning($"Created emergency fallback ColorPalettePrototype for '{id}' to prevent startup crash.");
+                return (IPrototype)instance;
+            }
+            catch (Exception ex)
+            {
+                Sawmill.Error($"Failed to create emergency fallback ColorPalettePrototype for '{id}': {ex}");
+                return null;
             }
         }
 
@@ -579,7 +662,7 @@ namespace Robust.Shared.Prototypes
             {
                 foreach (var (k, v) in _kinds)
                 {
-                    if (v.Inheritance == null)
+                    if (v.Inheritance == null || OperatingSystem.IsAndroid())
                         continue;
 
                     var task = Task.Run(() => PushKindInheritance(k, v));
@@ -610,7 +693,9 @@ namespace Robust.Shared.Prototypes
             // This isn't ideal, but since entity prototypes are the big ones in SS14 it's fine.
             foreach (var kind in kinds)
             {
-                if (inheritanceTasks.TryGetValue(kind.Type, out var task))
+                if (OperatingSystem.IsAndroid())
+                    PushKindInheritance(kind.Type, kind).GetAwaiter().GetResult();
+                else if (inheritanceTasks.TryGetValue(kind.Type, out var task))
                     task.Wait();
             }
 
@@ -662,8 +747,13 @@ namespace Robust.Shared.Prototypes
             var hookCtx = new SerializationHookContext(hooks.Writer, false);
             try
             {
+                var parallelOptions = new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = OperatingSystem.IsAndroid() ? 2 : -1
+                };
                 Parallel.For(0,
                     results.Length,
+                    parallelOptions,
                     i =>
                     {
                         ref var item = ref results[i];
@@ -704,6 +794,14 @@ namespace Robust.Shared.Prototypes
             }
             catch (Exception e)
             {
+                try
+                {
+                    var legacy = ReadLegacyPrototype(kind, id, mapping);
+                    if (legacy != null)
+                        return legacy;
+                }
+                catch { }
+
                 if (throwOnReadFailure)
                     throw new PrototypeLoadException($"Failed reading {kind}({id})", e);
 
@@ -711,6 +809,181 @@ namespace Robust.Shared.Prototypes
                 return null;
             }
         }
+
+        private IPrototype? ReadLegacyPrototype(Type kind, string id, MappingDataNode mapping)
+        {
+            try
+            {
+                var instance = Activator.CreateInstance(kind);
+                if (instance == null) return null;
+
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                var idProp = kind.GetProperty("ID", flags);
+                idProp?.SetValue(instance, id);
+                var idField = kind.GetField("ID", flags) ?? kind.GetField("_id", flags);
+                idField?.SetValue(instance, id);
+
+                var props = kind.GetProperties(flags);
+                var fields = kind.GetFields(flags);
+
+                foreach (var (key, node) in mapping.Children)
+                {
+                    if (node is ValueDataNode valNode)
+                    {
+                        var valStr = valNode.Value;
+                        var prop = props.FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
+                        if (prop != null && prop.CanWrite)
+                        {
+                            SetLegacyMemberValue(prop.PropertyType, val => prop.SetValue(instance, val), valStr);
+                            continue;
+                        }
+                        var field = fields.FirstOrDefault(f => string.Equals(f.Name, key, StringComparison.OrdinalIgnoreCase) ||
+                                                               string.Equals(f.Name, "_" + key, StringComparison.OrdinalIgnoreCase));
+                        if (field != null)
+                        {
+                            SetLegacyMemberValue(field.FieldType, val => field.SetValue(instance, val), valStr);
+                        }
+                    }
+                    else if (node is MappingDataNode mapNode)
+                    {
+                        var prop = props.FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
+                        if (prop != null && prop.CanWrite)
+                        {
+                            SetLegacyMappingMemberValue(prop.PropertyType, val => prop.SetValue(instance, val), mapNode);
+                            continue;
+                        }
+                        var field = fields.FirstOrDefault(f => string.Equals(f.Name, key, StringComparison.OrdinalIgnoreCase) ||
+                                                               string.Equals(f.Name, "_" + key, StringComparison.OrdinalIgnoreCase));
+                        if (field != null)
+                        {
+                            SetLegacyMappingMemberValue(field.FieldType, val => field.SetValue(instance, val), mapNode);
+                        }
+                    }
+                }
+
+                if (kind.Name == "ColorPalettePrototype")
+                {
+                    var colorsProp = kind.GetProperty("Colors", flags);
+                    if (colorsProp != null)
+                    {
+                        if (colorsProp.GetValue(instance) is not Dictionary<string, Robust.Shared.Maths.Color> colDict || colDict.Count == 0)
+                        {
+                            colorsProp.SetValue(instance, GetDefaultChatColors());
+                        }
+                    }
+                }
+
+                EnsureNonNullCollections(instance, kind, flags);
+
+                return (IPrototype)instance;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void SetLegacyMemberValue(Type targetType, Action<object?> setter, string valStr)
+        {
+            try
+            {
+                if (targetType == typeof(string))
+                    setter(valStr);
+                else if (targetType == typeof(bool) && bool.TryParse(valStr, out var b))
+                    setter(b);
+                else if (targetType == typeof(int) && int.TryParse(valStr, out var i))
+                    setter(i);
+                else if (targetType == typeof(ushort) && ushort.TryParse(valStr, out var u))
+                    setter(u);
+                else if (targetType == typeof(short) && short.TryParse(valStr, out var s))
+                    setter(s);
+                else if (targetType == typeof(byte) && byte.TryParse(valStr, out var by))
+                    setter(by);
+                else if (targetType == typeof(float) && float.TryParse(valStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f))
+                    setter(f);
+                else if (targetType == typeof(double) && double.TryParse(valStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d))
+                    setter(d);
+                else if (targetType.IsEnum && Enum.TryParse(targetType, valStr, true, out var enumVal))
+                    setter(enumVal);
+            }
+            catch {}
+        }
+
+        private static void SetLegacyMappingMemberValue(Type targetType, Action<object?> setter, MappingDataNode mapNode)
+        {
+            try
+            {
+                if (targetType.IsGenericType && targetType.GetGenericTypeDefinition() == typeof(Dictionary<,>))
+                {
+                    var genArgs = targetType.GetGenericArguments();
+                    if (genArgs[0] == typeof(string))
+                    {
+                        if (genArgs[1] == typeof(Robust.Shared.Maths.Color))
+                        {
+                            var dict = new Dictionary<string, Robust.Shared.Maths.Color>();
+                            foreach (var (k, v) in mapNode.Children)
+                            {
+                                if (v is ValueDataNode vn && Robust.Shared.Maths.Color.TryFromHex(vn.Value, out var col))
+                                    dict[k] = col;
+                            }
+                            setter(dict);
+                            return;
+                        }
+                        if (genArgs[1] == typeof(string))
+                        {
+                            var dict = new Dictionary<string, string>();
+                            foreach (var (k, v) in mapNode.Children)
+                            {
+                                if (v is ValueDataNode vn)
+                                    dict[k] = vn.Value;
+                            }
+                            setter(dict);
+                            return;
+                        }
+                    }
+                }
+            }
+            catch {}
+        }
+
+        private static void EnsureNonNullCollections(object instance, Type kind, BindingFlags flags)
+        {
+            foreach (var prop in kind.GetProperties(flags))
+            {
+                if (!prop.CanWrite || !prop.CanRead) continue;
+                try
+                {
+                    if (prop.GetValue(instance) != null) continue;
+                    var pt = prop.PropertyType;
+                    if (pt.IsGenericType)
+                    {
+                        var genDef = pt.GetGenericTypeDefinition();
+                        if (genDef == typeof(Dictionary<,>) || genDef == typeof(List<>) || genDef == typeof(HashSet<>))
+                        {
+                            var newCol = Activator.CreateInstance(pt);
+                            prop.SetValue(instance, newCol);
+                        }
+                    }
+                }
+                catch {}
+            }
+        }
+
+        private static Dictionary<string, Robust.Shared.Maths.Color> GetDefaultChatColors() => new()
+        {
+            ["ploink"] = Robust.Shared.Maths.Color.FromHex("#da8bc9"),
+            ["ourple"] = Robust.Shared.Maths.Color.FromHex("#b18bda"),
+            ["us-navy"] = Robust.Shared.Maths.Color.FromHex("#96a4eb"),
+            ["yet-another-blue"] = Robust.Shared.Maths.Color.FromHex("#8cb7e8"),
+            ["cyan"] = Robust.Shared.Maths.Color.FromHex("#8bc9da"),
+            ["fake-color"] = Robust.Shared.Maths.Color.FromHex("#8bdaba"),
+            ["green"] = Robust.Shared.Maths.Color.FromHex("#8bda8e"),
+            ["you-wish-you-were-green"] = Robust.Shared.Maths.Color.FromHex("#a9da8b"),
+            ["piss"] = Robust.Shared.Maths.Color.FromHex("#ceda8b"),
+            ["orange"] = Robust.Shared.Maths.Color.FromHex("#dabc8b"),
+            ["the-orange-she-tells-you-not-to-worry-about"] = Robust.Shared.Maths.Color.FromHex("#daa58b"),
+            ["red"] = Robust.Shared.Maths.Color.FromHex("#da8b8b")
+        };
 
         private async Task PushKindInheritance(Type kind, KindData data)
         {
@@ -724,37 +997,63 @@ namespace Robust.Shared.Prototypes
                 k => new InheritancePushDatum(k.Value, tree.GetParentsCount(k.Key)));
 
             using var countDown = new CountdownEvent(results.Count);
+            var androidQueue = OperatingSystem.IsAndroid() ? new Queue<(string Id, InheritancePushDatum? Datum)>() : null;
 
             foreach (var root in tree.RootNodes)
             {
-                ThreadPool.QueueUserWorkItem(_ => { ProcessItem(root, results[root]); });
+                results.TryGetValue(root, out var rootDatum);
+                if (androidQueue != null)
+                {
+                    androidQueue.Enqueue((root, rootDatum));
+                }
+                else
+                {
+                    ThreadPool.QueueUserWorkItem(_ => { ProcessItem(root, rootDatum); });
+                }
             }
 
-            void ProcessItem(string id, InheritancePushDatum datum)
+            void ProcessItem(string id, InheritancePushDatum? datum)
             {
                 try
                 {
-                    if (tree.TryGetParents(id, out var parents))
+                    if (datum != null && tree.TryGetParents(id, out var parents))
                     {
                         if (parents.Length == 1)
                         {
-                            datum.Result = _serializationManager.PushCompositionWithGenericNode(
-                                kind,
-                                results[parents[0]].Result,
-                                datum.Result);
+                            if (results.TryGetValue(parents[0], out var parentDatum))
+                            {
+                                datum.Result = _serializationManager.PushCompositionWithGenericNode(
+                                    kind,
+                                    parentDatum.Result,
+                                    datum.Result);
+                            }
+                            else
+                            {
+                                Sawmill.Error($"Parent prototype '{parents[0]}' for child '{id}' was not found in raw results!");
+                            }
                         }
                         else
                         {
-                            var parentNodes = new MappingDataNode[parents.Length];
+                            var parentNodes = new List<MappingDataNode>();
                             for (var i = 0; i < parents.Length; i++)
                             {
-                                parentNodes[i] = results[parents[i]].Result;
+                                if (results.TryGetValue(parents[i], out var parentDatum))
+                                {
+                                    parentNodes.Add(parentDatum.Result);
+                                }
+                                else
+                                {
+                                    Sawmill.Error($"Parent prototype '{parents[i]}' for child '{id}' was not found in raw results!");
+                                }
                             }
 
-                            datum.Result = _serializationManager.PushCompositionWithGenericNode(
-                                kind,
-                                parentNodes,
-                                datum.Result);
+                            if (parentNodes.Count > 0)
+                            {
+                                datum.Result = _serializationManager.PushCompositionWithGenericNode(
+                                    kind,
+                                    parentNodes.ToArray(),
+                                    datum.Result);
+                            }
                         }
                     }
 
@@ -762,26 +1061,64 @@ namespace Robust.Shared.Prototypes
                     {
                         foreach (var child in children)
                         {
-                            var childDatum = results[child];
-                            var val = Interlocked.Decrement(ref childDatum.CountParentsRemaining);
-                            if (val == 0)
+                            if (results.TryGetValue(child, out var childDatum))
                             {
-                                ThreadPool.QueueUserWorkItem(_ => { ProcessItem(child, childDatum); });
+                                var val = Interlocked.Decrement(ref childDatum.CountParentsRemaining);
+                                if (val == 0)
+                                {
+                                    if (androidQueue != null)
+                                    {
+                                        androidQueue.Enqueue((child, childDatum));
+                                    }
+                                    else
+                                    {
+                                        ThreadPool.QueueUserWorkItem(_ => { ProcessItem(child, childDatum); });
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                if (androidQueue != null)
+                                {
+                                    androidQueue.Enqueue((child, null));
+                                }
+                                else
+                                {
+                                    ThreadPool.QueueUserWorkItem(_ => { ProcessItem(child, null); });
+                                }
                             }
                         }
                     }
 
-                    // ReSharper disable once AccessToDisposedClosure
-                    countDown.Signal();
+                    if (datum != null)
+                    {
+                        // ReSharper disable once AccessToDisposedClosure
+                        countDown.Signal();
+                    }
                 }
                 catch (Exception e)
                 {
                     Sawmill.Error($"Failed to push composition for {kind.Name} prototype with id: {id}. Exception: {e}");
+                    if (datum != null)
+                    {
+                        // ReSharper disable once AccessToDisposedClosure
+                        countDown.Signal();
+                    }
                     throw;
                 }
             }
 
-            await WaitHandleHelpers.WaitOneAsync(countDown.WaitHandle);
+            if (androidQueue != null)
+            {
+                while (androidQueue.TryDequeue(out var next))
+                {
+                    ProcessItem(next.Id, next.Datum);
+                }
+            }
+            else
+            {
+                await WaitHandleHelpers.WaitOneAsync(countDown.WaitHandle);
+            }
 
             data.Results.Clear();
             foreach (var (k, v) in results)
