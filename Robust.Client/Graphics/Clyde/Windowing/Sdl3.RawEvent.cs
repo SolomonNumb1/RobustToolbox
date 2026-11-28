@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -73,12 +73,31 @@ internal partial class Clyde
                 case ET.SDL_EVENT_QUIT:
                     ProcessSdl3EventQuit();
                     break;
+                case ET.SDL_EVENT_FINGER_DOWN:
+                case ET.SDL_EVENT_FINGER_UP:
+                case ET.SDL_EVENT_FINGER_MOTION:
+                    ProcessSdl3EventTouchFinger(in ev.tfinger);
+                    break;
             }
         }
 
         private void ProcessSdl3EventQuit()
         {
             SendEvent(new EventQuit());
+        }
+
+        private void ProcessSdl3EventTouchFinger(in SDL.SDL_TouchFingerEvent ev)
+        {
+            SendEvent(new EventTouchFinger
+            {
+                WindowId = ev.windowID,
+                Type = (ET)ev.type,
+                FingerId = (long)ev.fingerID,
+                X = ev.x,
+                Y = ev.y,
+                Dx = ev.dx,
+                Dy = ev.dy,
+            });
         }
 
         private void ProcessSdl3EventMouseWheel(in SDL.SDL_MouseWheelEvent ev)
@@ -276,6 +295,17 @@ internal partial class Clyde
         }
 
         private sealed class EventKeyMapChanged : EventBase;
+
+        private sealed class EventTouchFinger : EventBase
+        {
+            public uint WindowId;
+            public ET Type;
+            public long FingerId;
+            public float X;
+            public float Y;
+            public float Dx;
+            public float Dy;
+        }
 
         private sealed class EventQuit : EventBase;
 
