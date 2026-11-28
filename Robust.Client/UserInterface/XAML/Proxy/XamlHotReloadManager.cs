@@ -1,4 +1,4 @@
-﻿#if TOOLS
+#if TOOLS
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -142,7 +142,7 @@ internal sealed class XamlHotReloadManager : IXamlHotReloadManager
                 {
                     newPath = Directory.GetParent(systemPath);
                 }
-                catch (IOException) { } // ditto here. if we don't find it, we're in the wrong place
+                catch (Exception) { } // ditto here. if we don't find it, we're in the wrong place
 
                 if (newPath == null)
                 {

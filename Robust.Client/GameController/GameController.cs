@@ -225,7 +225,14 @@ namespace Robust.Client
 
             if (_configurationManager.GetCVar(CVars.SysGCCollectStart))
             {
-                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                try
+                {
+                    GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    // LargeObjectHeapCompactionMode is not supported on Android/Mono.
+                }
                 GC.Collect();
             }
 
@@ -318,6 +325,11 @@ namespace Robust.Client
             }
 
             return true;
+        }
+
+        private void LogDebugInit(string message)
+        {
+            _logger.Debug(message);
         }
 
         internal bool StartupSystemSplash(
@@ -434,6 +446,7 @@ namespace Robust.Client
             _clyde.KeyUp += KeyUp;
             _clyde.KeyDown += KeyDown;
             _clyde.MouseWheel += MouseWheel;
+            _clyde.TouchFinger += TouchFinger;
             _clyde.CloseWindow += args =>
             {
                 if (args.Window == _clyde.MainWindow)

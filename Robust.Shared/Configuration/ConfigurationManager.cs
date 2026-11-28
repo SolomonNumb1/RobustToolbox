@@ -485,11 +485,29 @@ namespace Robust.Shared.Configuration
 
         public void LoadCVarsFromAssembly(Assembly assembly)
         {
-            foreach (var type in assembly
-                         .GetTypes()
-                         .Where(p => Attribute.IsDefined(p, typeof(CVarDefsAttribute))))
+            Type[] types;
+            try
             {
-                LoadCVarsFromType(type);
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = ex.Types.Where(t => t != null).ToArray()!;
+            }
+
+            foreach (var type in types)
+            {
+                try
+                {
+                    if (Attribute.IsDefined(type, typeof(CVarDefsAttribute)))
+                    {
+                        LoadCVarsFromType(type);
+                    }
+                }
+                catch
+                {
+                    // Ignore types with incompatible attributes from fork/custom assemblies
+                }
             }
         }
 
