@@ -19,6 +19,7 @@ namespace Robust.Client.Graphics.Clyde
         private bool _hasGLTextureSwizzle;
         private bool _hasGLSamplerObjects;
         private bool _hasGLSrgb;
+        private bool _hasGLSrgbWriteControl;
         private bool _hasGLPrimitiveRestart;
         private bool _hasGLPrimitiveRestartFixedIndex;
         private bool _hasGLReadFramebuffer;
@@ -119,6 +120,20 @@ namespace Robust.Client.Graphics.Clyde
                     {
                         _hasGLSrgb = false;
                         _sawmillOgl.Debug("  sRGB: false (window broken sRGB)");
+                    }
+                    else if (System.OperatingSystem.IsAndroid())
+                    {
+                        var hasSrgbWriteControl = extensions.Contains("GL_EXT_sRGB_write_control");
+                        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+                        GL.GetFramebufferAttachmentParameter(
+                            FramebufferTarget.Framebuffer,
+                            (FramebufferAttachment) 0x0405,
+                            (FramebufferParameterName) 0x8210,
+                            out int fbEnc);
+                        var fbErr = GL.GetError();
+                        _hasGLSrgb = fbErr == ErrorCode.NoError && fbEnc == 0x8C40;
+                        _hasGLSrgbWriteControl = hasSrgbWriteControl;
+                        _sawmillOgl.Debug($"  sRGB: {_hasGLSrgb} (android fbEnc=0x{fbEnc:X}, err={fbErr}, writeControl={hasSrgbWriteControl})");
                     }
                     else
                     {
