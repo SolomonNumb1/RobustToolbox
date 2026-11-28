@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using JetBrains.Annotations;
 using Robust.Shared.GameObjects;
 
@@ -66,6 +66,16 @@ public sealed class AutoGenerateComponentStateAttribute : Attribute
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 public sealed class AutoNetworkedFieldAttribute : Attribute
 {
+    public bool CloneData { get; }
+
+    public AutoNetworkedFieldAttribute()
+    {
+    }
+
+    public AutoNetworkedFieldAttribute(bool cloneData)
+    {
+        CloneData = cloneData;
+    }
 }
 
 /// <summary>

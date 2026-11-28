@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Robust.Client.Graphics;
 using Robust.Client.Graphics.Clyde;
@@ -110,58 +111,91 @@ public sealed partial class SpriteSystem
     /// </summary>
     private void RenderLayer(Layer layer, DrawingHandleWorld drawingHandle, ref Matrix3x2 spriteMatrix, Angle angle, Direction? overrideDirection)
     {
-        if (!layer.Visible || layer.Blank)
-            return;
-
-        var state = layer._actualState;
-        var dir = state == null ? RsiDirection.South : Layer.GetDirection(state.RsiDirections, angle);
-
-        // Set the drawing transform for this layer
-        layer.GetLayerDrawMatrix(dir, out var layerMatrix, layer.Owner.Comp.NoRotation);
-
-        // The direction used to draw the sprite can differ from the one that the angle would naively suggest,
-        // due to direction overrides or offsets.
-        if (overrideDirection != null && state != null)
-            dir = overrideDirection.Value.Convert(state.RsiDirections);
-        dir = dir.OffsetRsiDir(layer.DirOffset);
-
-        var texture = state?.GetFrame(dir, layer.AnimationFrame) ?? layer.Texture ?? GetFallbackTexture();
-
-        // TODO SPRITE
-        // Refactor shader-param-layers to a separate layer type after layers are split into types & collections.
-        // I.e., separate Layer -> RsiLayer, TextureLayer, LayerCollection, SpriteLayer, and ShaderLayer
-        if (layer.CopyToShaderParameters != null)
+        try
         {
-            HandleShaderLayer(layer, texture, layer.CopyToShaderParameters);
-            return;
+            if (!layer.Visible || layer.Blank)
+                return;
+
+            var state = layer._actualState;
+            var dir = state == null ? RsiDirection.South : Layer.GetDirection(state.RsiDirections, angle);
+
+            // Set the drawing transform for this layer
+            layer.GetLayerDrawMatrix(dir, out var layerMatrix, layer.Owner.Comp.NoRotation);
+
+            // The direction used to draw the sprite can differ from the one that the angle would naively suggest,
+            // due to direction overrides or offsets.
+            if (state != null)
+            {
+                if (state.RsiDirections == RsiDirectionType.Dir1)
+                {
+                    dir = RsiDirection.South;
+                }
+                else
+                {
+                    if (overrideDirection != null)
+                        dir = overrideDirection.Value.Convert(state.RsiDirections);
+                    dir = dir.OffsetRsiDir(layer.DirOffset);
+                }
+            }
+
+            AtlasTexture? atlasTexture = null;
+            Texture texture;
+            if (state != null)
+            {
+                var frame = layer.AnimationFrame;
+                if ((uint) frame >= (uint) state.DelayCount)
+                    frame = 0;
+                texture = state.GetFrame(dir, frame);
+                atlasTexture = texture as AtlasTexture;
+            }
+            else
+            {
+                texture = layer.Texture ?? GetFallbackTexture();
+            }
+
+            // TODO SPRITE
+            // Refactor shader-param-layers to a separate layer type after layers are split into types & collections.
+            // I.e., separate Layer -> RsiLayer, TextureLayer, LayerCollection, SpriteLayer, and ShaderLayer
+            if (layer.CopyToShaderParameters != null)
+            {
+                HandleShaderLayer(layer, texture, layer.CopyToShaderParameters);
+                return;
+            }
+
+            // Set the drawing transform for this layer
+            var transformMatrix = Matrix3x2.Multiply(layerMatrix, spriteMatrix);
+            drawingHandle.SetTransform(in transformMatrix);
+
+            if (layer.Shader != null)
+                drawingHandle.UseShader(layer.Shader);
+
+            var layerColor = layer.Owner.Comp.color * layer.Color;
+            var textureSize = texture.Size / (float) EyeManager.PixelsPerMeter;
+            var quad = Box2.FromDimensions(textureSize / -2, textureSize);
+
+            if (layer.UnShaded)
+            {
+                DebugTools.AssertNull(layer.Shader);
+                DebugTools.Assert(layerColor is {R: >= 0, G: >= 0, B: >= 0, A: >= 0}, "Default shader should not be used with negative color modulation.");
+
+                // Negative color modulation values are by the default shader to disable light shading.
+                // Specifically we set colour = - 1 - colour
+                // This is good enough to ensure that non-negative values become negative & is trivially invertible.
+                layerColor = new(new Vector4(-1) - layerColor.RGBA);
+            }
+
+            if (atlasTexture != null)
+                drawingHandle.DrawTextureRect(atlasTexture, quad, layerColor);
+            else
+                drawingHandle.DrawTextureRectRegion(texture, quad, layerColor);
+
+            if (layer.Shader != null)
+                drawingHandle.UseShader(null);
         }
-
-        // Set the drawing transform for this layer
-        var transformMatrix = Matrix3x2.Multiply(layerMatrix, spriteMatrix);
-        drawingHandle.SetTransform(in transformMatrix);
-
-        if (layer.Shader != null)
-            drawingHandle.UseShader(layer.Shader);
-
-        var layerColor = layer.Owner.Comp.color * layer.Color;
-        var textureSize = texture.Size / (float) EyeManager.PixelsPerMeter;
-        var quad = Box2.FromDimensions(textureSize / -2, textureSize);
-
-        if (layer.UnShaded)
+        catch (Exception) when (OperatingSystem.IsAndroid())
         {
-            DebugTools.AssertNull(layer.Shader);
-            DebugTools.Assert(layerColor is {R: >= 0, G: >= 0, B: >= 0, A: >= 0}, "Default shader should not be used with negative color modulation.");
-
-            // Negative color modulation values are by the default shader to disable light shading.
-            // Specifically we set colour = - 1 - colour
-            // This is good enough to ensure that non-negative values become negative & is trivially invertible.
-            layerColor = new(new Vector4(-1) - layerColor.RGBA);
-        }
-
-        drawingHandle.DrawTextureRectRegion(texture, quad, layerColor);
-
-        if (layer.Shader != null)
             drawingHandle.UseShader(null);
+        }
     }
 
     /// <summary>

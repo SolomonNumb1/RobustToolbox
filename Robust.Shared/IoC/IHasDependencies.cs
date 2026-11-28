@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 
 namespace Robust.Shared.IoC;
@@ -21,7 +21,7 @@ public interface IHasDependencies
     /// <summary>
     /// Get an array of types that this object wants to have resolved and injected.
     /// </summary>
-    Type[] GetDependencyTypes();
+    Type[] GetDependencyTypes() => Array.Empty<Type>();
 
     /// <summary>
     /// Inject services into this type.
@@ -30,7 +30,7 @@ public interface IHasDependencies
     /// The list of services to inject.
     /// This is the same length and order as the types returned by <see cref="GetDependencyTypes"/>.
     /// </param>
-    void Inject(ReadOnlySpan<object> instances);
+    void Inject(ReadOnlySpan<object> instances) {}
 }
 
 /// <summary>

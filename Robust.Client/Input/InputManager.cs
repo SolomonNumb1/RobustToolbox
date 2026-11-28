@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using JetBrains.Annotations;
 using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Mobile;
 using Robust.Shared.Collections;
 using Robust.Shared.Console;
 using Robust.Shared.ContentPack;
@@ -229,6 +230,34 @@ namespace Robust.Client.Input
                 return;
             }
 
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsSecondaryActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    args = new KeyEventArgs(Key.MouseRight, args.IsRepeat, args.Alt, args.Control, args.Shift, args.System, args.ScanCode, args.RawCode);
+                    MobileControlsOverlay.ResetSecondaryMode();
+                }
+            }
+
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsExamActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    MobileControlsOverlay.ResetExamMode();
+                }
+            }
+
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsPullActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    MobileControlsOverlay.ResetPullMode();
+                }
+            }
+
             _keysPressed[(int)args.Key] = true;
 
             PackedKeyCombo matchedCombo = default;
@@ -261,9 +290,13 @@ namespace Robust.Client.Input
                     }
                     else if (PackedIsSubPattern(matchedCombo, binding.PackedKeyCombo))
                     {
-                        if (hasAllowSubCombs)
+                        // UI clicks (UIClick / UIRightClick) must NEVER be suppressed by gameplay world combos
+                        // (such as TryPullObject = Ctrl+Click, ExamineEntity = Shift+Click, AltActivate = Alt+Click).
+                        // Otherwise, holding or toggling a modifier key completely freezes UI interaction.
+                        if (hasAllowSubCombs || binding.Function == EngineKeyFunctions.UIClick || binding.Function == EngineKeyFunctions.UIRightClick)
                         {
                             bindsDown.Add(binding);
+                            hasCanFocus |= binding.CanFocus;
                         }
                         else
                         {
@@ -319,6 +352,11 @@ namespace Robust.Client.Input
             if (args.Key == Key.Unknown)
             {
                 return;
+            }
+
+            if (OperatingSystem.IsAndroid() && args.Key == Key.MouseLeft && _keysPressed[(int)Key.MouseRight] && !_keysPressed[(int)Key.MouseLeft])
+            {
+                args = new KeyEventArgs(Key.MouseRight, args.IsRepeat, args.Alt, args.Control, args.Shift, args.System, args.ScanCode, args.RawCode);
             }
 
             FirstChanceOnKeyEvent?.Invoke(args, KeyEventType.Up);

@@ -399,8 +399,17 @@ namespace Robust.Client.Graphics.Clyde
                         _renderHandle.Viewport(Box2i.FromDimensions(-flippedPos, screenSize));
 
                         if (entry.Sprite.RaiseShaderEvent)
-                            _entityManager.EventBus.RaiseLocalEvent(entry.Uid,
-                                new BeforePostShaderRenderEvent(entry.Sprite, viewport), false);
+                        {
+                            try
+                            {
+                                _entityManager.EventBus.RaiseLocalEvent(entry.Uid,
+                                    new BeforePostShaderRenderEvent(entry.Sprite, viewport), false);
+                            }
+                            catch (Exception ex) when (OperatingSystem.IsAndroid())
+                            {
+                                _clydeSawmill.Error($"BeforePostShaderRenderEvent failed for {entry.Uid}: {ex}");
+                            }
+                        }
                     }
                 }
 
@@ -451,6 +460,7 @@ namespace Robust.Client.Graphics.Clyde
             _drawingSpriteList.Clear();
             FlushRenderQueue();
         }
+
 
         private void DrawLoadingScreen(IRenderHandle handle)
         {
