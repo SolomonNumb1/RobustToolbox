@@ -58,7 +58,7 @@ namespace Robust.Client.UserInterface.CustomControls
             RobustXamlLoader.Load(this);
             MouseFilter = MouseFilterMode.Stop;
 
-            WindowHeader.MinSize = new Vector2(0, HEADER_SIZE_Y);
+            WindowHeader.MinSize = new Vector2(0, HeaderSizeY);
 
             Contents = ContentsContainer;
 
@@ -107,7 +107,7 @@ namespace Robust.Client.UserInterface.CustomControls
         private const int DRAG_MARGIN_SIZE = 7;
 
         // TODO: Un-hard code this header size.
-        private const float HEADER_SIZE_Y = 25;
+        private static float HeaderSizeY => OperatingSystem.IsAndroid() ? 42f : 25f;
         protected virtual Vector2 ContentsMinimumSize => new Vector2(50, 50);
 
         protected override Vector2 MeasureOverride(Vector2 availableSize)
@@ -196,7 +196,7 @@ namespace Robust.Client.UserInterface.CustomControls
                 }
             }
 
-            if (mode == DragMode.None && relativeMousePos.Y < HEADER_SIZE_Y)
+            if (mode == DragMode.None && relativeMousePos.Y < HeaderSizeY)
             {
                 mode = DragMode.Move;
             }
