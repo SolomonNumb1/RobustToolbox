@@ -235,6 +235,36 @@ namespace Robust.Client.Input
                 }
             }
 
+            var resetExamAfterBind = false;
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsExamActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    resetExamAfterBind = true;
+                }
+            }
+
+            var resetPullAfterBind = false;
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsPullActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    resetPullAfterBind = true;
+                }
+            }
+
+            var resetAltAfterBind = false;
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsAltActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    resetAltAfterBind = true;
+                }
+            }
+
             // Subscribers must see the converted key, not a premature left click.
             FirstChanceOnKeyEvent?.Invoke(args, args.IsRepeat ? KeyEventType.Repeat : KeyEventType.Down);
 
@@ -313,6 +343,13 @@ namespace Robust.Client.Input
                     break;
                 }
             }
+
+            if (resetExamAfterBind)
+                MobileControlsOverlay.ResetExamMode();
+            if (resetPullAfterBind)
+                MobileControlsOverlay.ResetPullMode();
+            if (resetAltAfterBind)
+                MobileControlsOverlay.ResetAltMode();
         }
 
         private bool RaiseRawKeyInput(KeyEventArgs args, IRawInputControl rawInput, RawKeyAction action)
