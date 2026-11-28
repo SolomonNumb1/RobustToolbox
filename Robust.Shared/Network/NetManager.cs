@@ -150,6 +150,7 @@ namespace Robust.Shared.Network
         private bool _clientSerializerComplete;
         private bool _clientTransferComplete;
         private bool _clientResetPending;
+        private readonly Queue<(NetPeer Peer, NetIncomingMessage Msg, long PostDecryptPos)> _deferredHandshakeData = new();
 
         /// <inheritdoc />
         public int Port => _config.GetCVar(CVars.NetPort);
@@ -438,6 +439,9 @@ namespace Robust.Shared.Network
 
         private void OnTransferOnClientHandshakeComplete()
         {
+            if (_clientTransferComplete)
+                return;
+
             _logger.Info("Client completed transfer handshake.");
             _clientTransferComplete = true;
             ClientCheckSwitchToConnected();
@@ -562,6 +566,7 @@ namespace Robust.Shared.Network
                 Thread.Sleep(50);
             }
 
+            ClearDeferredHandshakeData();
             _netPeers.Clear();
 
             // Clear cached message functions.
@@ -576,6 +581,14 @@ namespace Robust.Shared.Network
 
             _clientSerializerComplete = false;
             _clientTransferComplete = false;
+        }
+
+        private void ClearDeferredHandshakeData()
+        {
+            while (_deferredHandshakeData.TryDequeue(out var item))
+            {
+                item.Peer.Recycle(item.Msg);
+            }
         }
 
         /// <inheritdoc />
@@ -801,6 +814,7 @@ namespace Robust.Shared.Network
             netConfig.SendBufferSize = _config.GetCVar(CVars.NetSendBufferSize);
             netConfig.ReceiveBufferSize = _config.GetCVar(CVars.NetReceiveBufferSize);
             netConfig.MaximumHandshakeAttempts = 5;
+            netConfig.SuppressUnreliableUnorderedAcks = true;
 
             var verbose = _config.GetCVar(CVars.NetVerbose);
             netConfig.SetMessageTypeEnabled(NetIncomingMessageType.VerboseDebugMessage, verbose);
@@ -1034,7 +1048,7 @@ namespace Robust.Shared.Network
             channel.Disconnect(reason);
         }
 
-        private bool DispatchNetMessage(NetIncomingMessage msg)
+        private bool DispatchNetMessage(NetIncomingMessage msg, bool skipDecrypt = false)
         {
             DebugTools.Assert(msg.SenderConnection != null);
 
@@ -1063,7 +1077,7 @@ namespace Robust.Shared.Network
                 return true;
             }
 
-            if (_awaitingData.TryGetValue(msg.SenderConnection, out var info))
+            if (!skipDecrypt && _awaitingData.TryGetValue(msg.SenderConnection, out var info))
             {
                 var (cancel, tcs) = info;
                 _awaitingData.Remove(msg.SenderConnection);
@@ -1092,7 +1106,7 @@ namespace Robust.Shared.Network
             }
 
             // Attempt to decrypt the message, only logging if we fail to decrypt and we actually have encryption.
-            if ((!channel.Encryption?.TryDecrypt(msg)) ?? false)
+            if (!skipDecrypt && ((!channel.Encryption?.TryDecrypt(msg)) ?? false))
             {
                 if (_logPacketIssues)
                     _logger.Debug($"{msg.SenderConnection.RemoteEndPoint}: Got a packet that fails to decrypt.");
@@ -1102,6 +1116,7 @@ namespace Robust.Shared.Network
                 return true;
             }
 
+            var postDecryptPos = msg.Position;
             var id = msg.ReadByte();
 
             ref var entry = ref _netMsgIndices[id];
@@ -1119,11 +1134,28 @@ namespace Robust.Shared.Network
 
             if (!channel.IsHandshakeComplete && !entry.IsHandshake)
             {
-                if (_logPacketIssues)
-                    _logger.Warning($"{msg.SenderConnection.RemoteEndPoint}: Got non-handshake message {entry.Type.Name} before handshake completion.");
+                if (IsClient && !_clientTransferComplete)
+                {
+                    if (_transfer.PollClientHandshakeComplete() && channel.IsHandshakeComplete)
+                    {
+                        // Transfer handshake finished on background thread; proceed after OnConnected.
+                    }
+                    else if (_clientSerializerComplete && _transfer.IsClientHandshakePending && _deferredHandshakeData.Count < 256)
+                    {
+                        msg.Position = postDecryptPos;
+                        _deferredHandshakeData.Enqueue((peer, msg, postDecryptPos));
+                        return false;
+                    }
+                }
 
-                channel.Disconnect("Got unacceptable net message before handshake completion", false);
-                return true;
+                if (!channel.IsHandshakeComplete)
+                {
+                    if (_logPacketIssues)
+                        _logger.Warning($"{msg.SenderConnection.RemoteEndPoint}: Got non-handshake message {entry.Type.Name} before handshake completion.");
+
+                    channel.Disconnect("Got unacceptable net message before handshake completion", false);
+                    return true;
+                }
             }
 
             var type = entry.Type;
@@ -1144,15 +1176,17 @@ namespace Robust.Shared.Network
             }
             catch (InvalidCastException ice)
             {
-                if (_logPacketIssues)
-                    _logger.Error($"{msg.SenderConnection.RemoteEndPoint}: Wrong deserialization of {type.Name} packet:\n{ice}");
+                var err = $"{msg.SenderConnection.RemoteEndPoint}: Wrong deserialization of {type.Name} packet:\n{ice}";
+                _logger.Error(err);
+                try { System.IO.File.AppendAllText("/data/data/io.spacestation14.android/files/connect_log.txt", $"{DateTime.UtcNow:O} {err}\n"); } catch {}
                 channel.Disconnect("Failed to deserialize packet.", false);
                 return true;
             }
             catch (Exception e) // yes, we want to catch ALL exeptions for security
             {
-                if (_logPacketIssues)
-                    _logger.Error($"{msg.SenderConnection.RemoteEndPoint}: Failed to deserialize {type.Name} packet:\n{e}");
+                var err = $"{msg.SenderConnection.RemoteEndPoint}: Failed to deserialize {type.Name} packet:\n{e}";
+                _logger.Error(err);
+                try { System.IO.File.AppendAllText("/data/data/io.spacestation14.android/files/connect_log.txt", $"{DateTime.UtcNow:O} {err}\n"); } catch {}
                 channel.Disconnect("Failed to deserialize packet.", false);
                 return true;
             }
@@ -1347,6 +1381,26 @@ namespace Robust.Shared.Network
             channel.IsHandshakeComplete = true;
 
             Connected?.Invoke(this, new NetChannelArgs(channel));
+
+            if (IsClient && channel == ServerChannelImpl)
+                DrainDeferredHandshakeData();
+        }
+
+        private void DrainDeferredHandshakeData()
+        {
+            while (_deferredHandshakeData.TryDequeue(out var item))
+            {
+                if (!IsConnected || ServerChannelImpl is not { IsHandshakeComplete: true })
+                {
+                    item.Peer.Recycle(item.Msg);
+                    ClearDeferredHandshakeData();
+                    return;
+                }
+
+                item.Msg.Position = item.PostDecryptPos;
+                if (DispatchNetMessage(item.Msg, skipDecrypt: true))
+                    item.Peer.Recycle(item.Msg);
+            }
         }
 
         private void OnDisconnected(INetChannel channel, string reason)

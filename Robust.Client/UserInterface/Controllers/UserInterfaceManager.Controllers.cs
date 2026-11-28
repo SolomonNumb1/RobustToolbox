@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -268,7 +268,14 @@ internal partial class UserInterfaceManager
     {
         foreach (var controller in _uiControllers.Values)
         {
-            controller.Initialize();
+            try
+            {
+                controller.Initialize();
+            }
+            catch (Exception ex)
+            {
+                _sawmillUI.Error($"Error initializing UI controller {controller.GetType()}: {ex}");
+            }
         }
     }
 
