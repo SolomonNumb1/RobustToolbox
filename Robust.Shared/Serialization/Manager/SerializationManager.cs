@@ -140,7 +140,7 @@ namespace Robust.Shared.Serialization.Manager
                 }
             });
 
-            Parallel.ForEach(registrations, parallelOptions, type =>
+            void RegisterDataDefinitionType(Type type)
             {
                 if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
                 {
@@ -159,7 +159,18 @@ namespace Robust.Shared.Serialization.Manager
                 }
 
                 _dataDefinitions.GetOrAdd(type, static (t, s) => s.Item1.CreateDataDefinition(t, s.isRecord), (this, isRecord));
-            });
+            }
+
+            // ROBUST_ANDROID_MAIN_THREAD_DEFS
+            if (OperatingSystem.IsAndroid())
+            {
+                foreach (var type in registrations)
+                    RegisterDataDefinitionType(type);
+            }
+            else
+            {
+                Parallel.ForEach(registrations, parallelOptions, RegisterDataDefinitionType);
+            }
 
             var duplicateErrors = new StringBuilder();
             var invalidIncludes = new StringBuilder();
