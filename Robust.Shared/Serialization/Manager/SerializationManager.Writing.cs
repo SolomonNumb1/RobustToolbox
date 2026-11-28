@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Globalization;
@@ -56,7 +56,7 @@ public sealed partial class SerializationManager
                 call,
                 valueParam,
                 alwaysWrite,
-                contextParam).Compile();
+                contextParam).Compile(OperatingSystem.IsAndroid());
         }, this);
     }
 
@@ -206,7 +206,7 @@ public sealed partial class SerializationManager
                 call,
                 objParam,
                 alwaysWriteParam,
-                contextParam).Compile();
+                contextParam).Compile(OperatingSystem.IsAndroid());
         }
 
         var type = typeof(T);
