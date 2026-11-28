@@ -96,8 +96,15 @@ namespace Robust.Shared.Network
             {
                 await CCDoHandshake(winningPeer, winningConnection, userNameRequest, mainCancelToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException oce)
             {
+                var detail = $"mainCancelled={mainCancelToken.IsCancellationRequested}, msg={oce.Message}";
+                _logger.Warning("Handshake cancelled ({0}): {1}", winningConnection.RemoteEndPoint, detail);
+                try { System.IO.File.AppendAllText("/data/data/io.spacestation14.android/files/connect_log.txt", $"{DateTime.UtcNow:O} CCDoHandshake Cancelled ({detail}): {oce}\n"); } catch { }
+                if (!mainCancelToken.IsCancellationRequested)
+                {
+                    OnConnectFailed("Connection handshake timed out.");
+                }
                 winningPeer.Peer.Shutdown("Cancelled");
                 _toCleanNetPeers.Add(winningPeer.Peer);
                 ClientConnectState = ClientConnectionState.NotConnecting;
@@ -203,7 +210,20 @@ namespace Robust.Shared.Network
                 var request = new HttpRequestMessage(HttpMethod.Post, authServer + "api/session/join");
                 request.Content = JsonContent.Create(joinReq);
                 request.Headers.Authorization = new AuthenticationHeaderValue("SS14Auth", authToken);
-                var joinResp = await _http.Client.SendAsync(request, cancel);
+                _logger.Debug("Handshake: posting session join to {0}", request.RequestUri);
+                HttpResponseMessage joinResp;
+                using (var authCts = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+                {
+                    authCts.CancelAfter(TimeSpan.FromSeconds(20));
+                    try
+                    {
+                        joinResp = await _http.Client.SendAsync(request, authCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+                    {
+                        throw new TimeoutException($"Auth server request to {request.RequestUri} timed out.");
+                    }
+                }
 
                 joinResp.EnsureSuccessStatusCode();
 
@@ -251,6 +271,25 @@ namespace Robust.Shared.Network
             return incHash.GetHashAndReset();
         }
 
+        private static bool TryExtractNat64Ipv4(IPAddress addr, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IPAddress? ipv4)
+        {
+            ipv4 = null;
+            if (addr.AddressFamily != AddressFamily.InterNetworkV6)
+                return false;
+
+            var bytes = addr.GetAddressBytes();
+            if (bytes.Length == 16 &&
+                bytes[0] == 0x00 && bytes[1] == 0x64 && bytes[2] == 0xff && bytes[3] == 0x9b &&
+                bytes[4] == 0x00 && bytes[5] == 0x00 && bytes[6] == 0x00 && bytes[7] == 0x00 &&
+                bytes[8] == 0x00 && bytes[9] == 0x00 && bytes[10] == 0x00 && bytes[11] == 0x00)
+            {
+                ipv4 = new IPAddress(new ReadOnlySpan<byte>(bytes, 12, 4));
+                return true;
+            }
+
+            return false;
+        }
+
         private async Task<(IPAddress first, IPAddress? second)?>
             CCResolveHost(string host, CancellationToken mainCancelToken)
         {
@@ -268,9 +307,27 @@ namespace Robust.Shared.Network
                 return null;
             }
 
-            // Try to get an IPv6 and IPv4 address.
-            var ipv6 = endPoints.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetworkV6);
-            var ipv4 = endPoints.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+            var candidateIps = new List<IPAddress>();
+            var hasNat64 = false;
+            foreach (var addr in endPoints)
+            {
+                if (TryExtractNat64Ipv4(addr, out var extractedIpv4))
+                {
+                    hasNat64 = true;
+                    _logger.Debug("Detected NAT64 synthesized address {0}, extracted embedded IPv4 {1}", addr, extractedIpv4);
+                    if (!candidateIps.Contains(extractedIpv4))
+                        candidateIps.Add(extractedIpv4);
+                    if (!candidateIps.Contains(addr))
+                        candidateIps.Add(addr);
+                }
+                else if (!candidateIps.Contains(addr))
+                {
+                    candidateIps.Add(addr);
+                }
+            }
+
+            var ipv4 = candidateIps.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+            var ipv6 = candidateIps.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetworkV6);
 
             if (ipv4 == null && ipv6 == null)
             {
@@ -280,7 +337,13 @@ namespace Robust.Shared.Network
 
             IPAddress first;
             IPAddress? second = null;
-            if (ipv6 != null)
+            if (OperatingSystem.IsAndroid() && ipv4 != null)
+            {
+                first = ipv4;
+                if (!hasNat64)
+                    second = ipv6;
+            }
+            else if (ipv6 != null)
             {
                 // If there's an IPv6 address try it first then the IPv4.
                 first = ipv6;
@@ -455,10 +518,15 @@ namespace Robust.Shared.Network
 
             try
             {
+                if (OperatingSystem.IsAndroid())
+                {
+                    return await Dns.GetHostAddressesAsync(ipOrHost).WaitAsync(TimeSpan.FromSeconds(4));
+                }
+
                 var entry = await Dns.GetHostEntryAsync(ipOrHost);
                 return entry.AddressList;
             }
-            catch (SocketException)
+            catch (Exception)
             {
                 return null;
             }
