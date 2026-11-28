@@ -105,7 +105,22 @@ namespace Robust.Client.UserInterface.Controls
             var box = _getGrabberBox();
             if (!box.Contains(args.RelativePixelPosition))
             {
-                return;
+                if (OperatingSystem.IsAndroid())
+                {
+                    var trackSize = _getOrientationSize();
+                    if (trackSize > 0)
+                    {
+                        var touchRel = _orientation == OrientationMode.Horizontal
+                            ? args.RelativePixelPosition.X
+                            : args.RelativePixelPosition.Y;
+                        var ratio = Math.Clamp(touchRel / trackSize, 0f, 1f);
+                        Value = MinValue + ratio * (MaxValue - MinValue);
+                    }
+                }
+                else
+                {
+                    return;
+                }
             }
 
             _grabData = (args.RelativePixelPosition, Value);
