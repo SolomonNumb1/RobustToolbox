@@ -236,21 +236,33 @@ namespace Robust.Client.Input
                 return;
             }
 
+            var resetExamAfterBind = false;
             if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsExamActive && args.Key == Key.MouseLeft)
             {
                 var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
                 if (!isUI)
                 {
-                    MobileControlsOverlay.ResetExamMode();
+                    resetExamAfterBind = true;
                 }
             }
 
+            var resetPullAfterBind = false;
             if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsPullActive && args.Key == Key.MouseLeft)
             {
                 var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
                 if (!isUI)
                 {
-                    MobileControlsOverlay.ResetPullMode();
+                    resetPullAfterBind = true;
+                }
+            }
+
+            var resetAltAfterBind = false;
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsAltActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    resetAltAfterBind = true;
                 }
             }
 
@@ -324,6 +336,13 @@ namespace Robust.Client.Input
                     break;
                 }
             }
+
+            if (resetExamAfterBind)
+                MobileControlsOverlay.ResetExamMode();
+            if (resetPullAfterBind)
+                MobileControlsOverlay.ResetPullMode();
+            if (resetAltAfterBind)
+                MobileControlsOverlay.ResetAltMode();
         }
 
         private bool RaiseRawKeyInput(KeyEventArgs args, IRawInputControl rawInput, RawKeyAction action)
