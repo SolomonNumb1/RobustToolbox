@@ -78,6 +78,22 @@ public sealed partial class MobileControlsOverlay : Control
         }
     }
 
+    public static bool IsAltActive { get; set; }
+    private static PojavActionButton? _staticAltButton;
+
+    public static void ResetAltMode()
+    {
+        IsAltActive = false;
+        if (_staticAltButton != null && _staticAltButton.IsToggled)
+        {
+            _staticAltButton.ResetToggle();
+        }
+        else if (IoCManager.Resolve<IInputManager>().IsKeyDown(Keyboard.Key.Alt))
+        {
+            IoCManager.Resolve<IInputManager>().KeyUp(new KeyEventArgs(Keyboard.Key.Alt, false, false, false, false, false, 0));
+        }
+    }
+
     private readonly PojavActionButton _pullButton;
     private readonly PojavActionButton _examButton;
 
@@ -213,6 +229,15 @@ public sealed partial class MobileControlsOverlay : Control
         _handButton = CreateButton("HAND", Keyboard.Key.X, id: "hand", accent: new Color(243, 156, 18));
         _dropButton = CreateButton("DROP", Keyboard.Key.Q, id: "drop", accent: new Color(231, 76, 60));
         _altButton = CreateButton("ALT", Keyboard.Key.Alt, id: "alt", accent: new Color(241, 196, 15), isToggle: true);
+        _altButton.OnPressed = () =>
+        {
+            IsAltActive = _altButton.IsToggled;
+        };
+        _altButton.OnReleased = () =>
+        {
+            IsAltActive = false;
+        };
+        _staticAltButton = _altButton;
         _bagButton = CreateButton("BAG", Keyboard.Key.V, id: "bag", accent: new Color(26, 188, 156));
         _throwButton = CreateButton("THROW", null, PojavSpecialAction.Throw, id: "throw", accent: new Color(230, 81, 0));
 
@@ -1082,7 +1107,7 @@ public sealed partial class MobileControlsOverlay : Control
         ArrangeChild(_thumbstick, defaultStickPos, stickSize, finalSize);
 
         var useSize = 54f * scale;
-        var useDefPos = new Vector2(finalSize.X - useSize - 24f * scale, finalSize.Y * 0.54f);
+        var useDefPos = new Vector2(finalSize.X - useSize - 56f * scale, finalSize.Y * 0.56f);
         ArrangeChild(_useButton, useDefPos, new Vector2(useSize, useSize), finalSize);
 
         var interSize = 48f * scale;
@@ -1131,27 +1156,27 @@ public sealed partial class MobileControlsOverlay : Control
             }
         }
 
-        var topBtnW = 46f * scale;
-        var topBtnH = 34f * scale;
-        var topY = 14f * scale;
+        var topBtnW = 44f * scale;
+        var editBtnW = 48f * scale;
+        var hideBtnW = 48f * scale;
+        var topBtnH = 26f * scale;
+        var topGap = 8f * scale;
+        var topY = 4f * scale;
+        var topTotalW = topBtnW + editBtnW + hideBtnW + topBtnW + topGap * 3f;
+        var topStartX = (finalSize.X - topTotalW) / 2f;
 
-        ArrangeChild(_escButton, new Vector2(24f * scale, topY), new Vector2(topBtnW, topBtnH), finalSize);
-        ArrangeChild(_editButton, new Vector2(24f * scale + topBtnW + 12f * scale, topY), new Vector2(topBtnW + 8f * scale, topBtnH), finalSize);
-
-        var keybX = finalSize.X - topBtnW - (24f * scale);
-        ArrangeChild(_keybButton, new Vector2(keybX, topY), new Vector2(topBtnW, topBtnH), finalSize);
-
-        var hideW = 48f * scale;
-        var hideH = 28f * scale;
-        var hideX = (finalSize.X - hideW) / 2f;
-        ArrangeChild(_hideButton, new Vector2(hideX, 6f * scale), new Vector2(hideW, hideH), finalSize);
+        ArrangeChild(_escButton, new Vector2(topStartX, topY), new Vector2(topBtnW, topBtnH), finalSize);
+        ArrangeChild(_editButton, new Vector2(topStartX + topBtnW + topGap, topY), new Vector2(editBtnW, topBtnH), finalSize);
+        ArrangeChild(_hideButton, new Vector2(topStartX + topBtnW + editBtnW + topGap * 2f, topY), new Vector2(hideBtnW, topBtnH), finalSize);
+        ArrangeChild(_keybButton, new Vector2(topStartX + topBtnW + editBtnW + hideBtnW + topGap * 3f, topY), new Vector2(topBtnW, topBtnH), finalSize);
 
         if (_editorBarContainer.Visible)
         {
-            var barW = MathF.Min(finalSize.X - 260f * scale, 750f);
+            var barW = MathF.Min(finalSize.X - 120f, 750f);
             var barH = 50f;
             var barX = (finalSize.X - barW) / 2f;
-            _editorBarContainer.Arrange(new UIBox2(barX, 10f, barX + barW, 10f + barH));
+            var barY = topY + topBtnH + 8f;
+            _editorBarContainer.Arrange(new UIBox2(barX, barY, barX + barW, barY + barH));
         }
 
         if (_modalOverlay.Visible)
