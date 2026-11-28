@@ -39,6 +39,7 @@ namespace Robust.Client.UserInterface
         private Thickness _margin;
         private bool _measuring;
         private bool _arranging;
+        private bool _onlyPositionChanged;
 
         /// <summary>
         /// The desired minimum size this control needs for layout to avoid cutting off content or such.
@@ -646,6 +647,7 @@ namespace Robust.Client.UserInterface
 
                 if (!IsArrangeValid || PreviousArrange != finalRect)
                 {
+                    _onlyPositionChanged = IsArrangeValid && PreviousArrange.HasValue && PreviousArrange.Value.Size == finalRect.Size;
                     IsArrangeValid = true;
                     ArrangeCore(finalRect);
                     PreviousArrange = finalRect;
@@ -654,6 +656,7 @@ namespace Robust.Client.UserInterface
             finally
             {
                 _arranging = false;
+                _onlyPositionChanged = false;
             }
         }
 
@@ -681,9 +684,11 @@ namespace Robust.Client.UserInterface
 
             size = ApplySizeConstraints(this, size);
 
-            var arranged = ArrangeOverride(size);
-
-            size = Vector2.Min(arranged, size);
+            if (!_onlyPositionChanged || size != Size)
+            {
+                var arranged = ArrangeOverride(size);
+                size = Vector2.Min(arranged, size);
+            }
 
             switch (HorizontalAlignment)
             {

@@ -847,38 +847,44 @@ namespace Robust.Shared
         /// Maximum number of lights that the client will draw.
         /// </summary>
         public static readonly CVarDef<int> MaxLightCount =
-            CVarDef.Create("light.max_light_count", 2048, CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("light.max_light_count", OperatingSystem.IsAndroid() ? 256 : 2048, CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// Maximum number of occluders that the client will draw. Values below 1024 have no effect.
         /// </summary>
         public static readonly CVarDef<int> MaxOccluderCount =
-            CVarDef.Create("light.max_occluder_count", 2048, CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("light.max_occluder_count", OperatingSystem.IsAndroid() ? 512 : 2048, CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// Scale used to modify the horizontal and vertical resolution of lighting framebuffers,
         /// relative to the viewport framebuffer size.
         /// </summary>
         public static readonly CVarDef<float> LightResolutionScale =
-            CVarDef.Create("light.resolution_scale", 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("light.resolution_scale", OperatingSystem.IsAndroid() ? 0.35f : 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// Maximum amount of shadow-casting lights that can be rendered in a single viewport at once.
         /// </summary>
         public static readonly CVarDef<int> MaxShadowcastingLights =
-            CVarDef.Create("light.max_shadowcasting_lights", 128, CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("light.max_shadowcasting_lights", OperatingSystem.IsAndroid() ? 16 : 128, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+        /// <summary>
+        /// Bleed light onto walls to soften dark edges. Extremely expensive on mobile GPUs (TBDR).
+        /// </summary>
+        public static readonly CVarDef<bool> LightWallBleed =
+            CVarDef.Create("light.wall_bleed", !OperatingSystem.IsAndroid(), CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// Whether to give shadows a soft edge when rendering.
         /// </summary>
         public static readonly CVarDef<bool> LightSoftShadows =
-            CVarDef.Create("light.soft_shadows", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("light.soft_shadows", !OperatingSystem.IsAndroid(), CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// Apply a gaussian blur to the final lighting framebuffer to smoothen it out a little.
         /// </summary>
         public static readonly CVarDef<bool> LightBlur=
-            CVarDef.Create("light.blur", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("light.blur", !OperatingSystem.IsAndroid(), CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// Factor by which to blur the lighting framebuffer under <c>light.blur</c>.
@@ -1039,7 +1045,7 @@ namespace Robust.Shared
         /// UI scale for all UI controls. If zero, this value is automatically calculated from the OS.
         /// </summary>
         public static readonly CVarDef<float> DisplayUIScale =
-            CVarDef.Create("display.uiScale", 0f, CVar.ARCHIVE | CVar.CLIENTONLY);
+            CVarDef.Create("display.uiScale", 1f, CVar.ARCHIVE | CVar.CLIENTONLY);
 
         // Clyde related enums are in Clyde.Constants.cs.
 
@@ -1184,6 +1190,36 @@ namespace Robust.Shared
         /// </summary>
         public static readonly CVarDef<bool> DisplayWin32Experience =
             CVarDef.Create("display.win32_experience", false, CVar.CLIENTONLY);
+
+        /// <summary>
+        /// Enable PojavLauncher-style on-screen touch controls for mobile.
+        /// </summary>
+        public static readonly CVarDef<bool> MobileTouchControls =
+            CVarDef.Create("mobile.touch_controls", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+        /// <summary>
+        /// Opacity for on-screen touch controls.
+        /// </summary>
+        public static readonly CVarDef<float> MobileControlsOpacity =
+            CVarDef.Create("mobile.controls_opacity", 0.85f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+        /// <summary>
+        /// Scale multiplier for on-screen touch controls.
+        /// </summary>
+        public static readonly CVarDef<float> MobileControlsScale =
+            CVarDef.Create("mobile.controls_scale", 2.0f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+        /// <summary>
+        /// Persistent custom layout positions for on-screen touch controls.
+        /// </summary>
+        public static readonly CVarDef<string> MobileControlsLayout =
+            CVarDef.Create("mobile.controls_layout", "", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+        /// <summary>
+        /// Additional scale multiplier specifically for the on-screen virtual thumbstick.
+        /// </summary>
+        public static readonly CVarDef<float> MobileThumbstickScale =
+            CVarDef.Create("mobile.thumbstick_scale", 1.0f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
         /// The window icon set to use. Overriden by <c>GameControllerOptions</c> on startup.
