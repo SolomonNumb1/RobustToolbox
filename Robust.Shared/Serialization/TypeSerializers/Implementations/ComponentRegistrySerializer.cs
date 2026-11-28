@@ -67,15 +67,22 @@ namespace Robust.Shared.Serialization.TypeSerializers.Implementations
 
                 referenceTypes[refIdx++] = compIdx;
 
-                var comp = (Component) _dynamicTypeFactoryInternal.CreateInstanceUnchecked(registration.Type, inject: false);
+                try
+                {
+                    var comp = (Component) _dynamicTypeFactoryInternal.CreateInstanceUnchecked(registration.Type, inject: false);
 #pragma warning disable CS0618 // Type or member is obsolete
-                comp = comp.Instantiate();
+                    comp = comp.Instantiate();
 #pragma warning restore CS0618 // Type or member is obsolete
-                comp.ReadComp(ref comp, componentMapping, serializationManager, hookCtx, context);
-                SerializationManager.TryRunAfterHook(comp, hookCtx);
+                    comp.ReadComp(ref comp, componentMapping, serializationManager, hookCtx, context);
+                    SerializationManager.TryRunAfterHook(comp, hookCtx);
 
-                // The full YAML mapping is already retained by PrototypeManager.
-                components[compType] = new ComponentRegistryEntry(comp);
+                    // The full YAML mapping is already retained by PrototypeManager.
+                    components[compType] = new ComponentRegistryEntry(comp);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"Failed to deserialize component '{compType}' in prototype: {ex.Message}");
+                }
             }
 
             return components;

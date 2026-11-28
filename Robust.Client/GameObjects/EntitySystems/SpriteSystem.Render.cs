@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Robust.Client.Graphics;
@@ -14,6 +15,16 @@ namespace Robust.Client.GameObjects;
 // This partial class contains code related to actually rendering sprites.
 public sealed partial class SpriteSystem
 {
+    public void RenderSprite(
+        Entity<SpriteComponent> sprite,
+        DrawingHandleWorld drawingHandle,
+        Angle eyeRotation,
+        Angle worldRotation,
+        Vector2 worldPosition)
+    {
+        RenderSprite(sprite, drawingHandle, eyeRotation, worldRotation, worldPosition, (IReadOnlyList<SpriteComponent.PostShaderEntry>?)null);
+    }
+
     public void RenderSprite(
         Entity<SpriteComponent> sprite,
         DrawingHandleWorld drawingHandle,
@@ -137,16 +148,29 @@ public sealed partial class SpriteSystem
 
         // The direction used to draw the sprite can differ from the one that the angle would naively suggest,
         // due to direction overrides or offsets.
-        if (overrideDirection != null && state != null)
-            dir = overrideDirection.Value.Convert(state.RsiDirections);
-        dir = dir.OffsetRsiDir(layer.DirOffset);
+        if (state != null)
+        {
+            if (state.RsiDirections == RsiDirectionType.Dir1)
+            {
+                dir = RsiDirection.South;
+            }
+            else
+            {
+                if (overrideDirection != null)
+                    dir = overrideDirection.Value.Convert(state.RsiDirections);
+                dir = dir.OffsetRsiDir(layer.DirOffset);
+            }
+        }
 
         AtlasTexture? atlasTexture = null;
         Texture texture;
         if (state != null)
         {
-            atlasTexture = state.GetAtlasFrame(dir, layer.AnimationFrame);
-            texture = atlasTexture;
+            var frame = layer.AnimationFrame;
+            if ((uint) frame >= (uint) state.DelayCount)
+                frame = 0;
+            atlasTexture = state.GetAtlasFrame(dir, frame);
+            texture = atlasTexture ?? GetFallbackTexture();
         }
         else
         {
@@ -199,8 +223,10 @@ public sealed partial class SpriteSystem
     /// </summary>
     private void HandleShaderLayer(Layer layer, Texture texture, CopyToShaderParameters @params)
     {
+        if (@params.LayerKey == null || !layer._parent.LayerMap.TryGetValue(@params.LayerKey, out var otherLayerIdx))
+            return;
+
         // Multiple atrocities to god being committed right here.
-        var otherLayerIdx = layer._parent.LayerMap[@params.LayerKey!];
         var otherLayer = layer._parent.Layers[otherLayerIdx];
         if (otherLayer.Shader is not { } shader)
             return;

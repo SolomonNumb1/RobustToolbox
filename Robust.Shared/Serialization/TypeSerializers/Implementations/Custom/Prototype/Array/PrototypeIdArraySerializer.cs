@@ -28,3 +28,21 @@ public sealed class AbstractPrototypeIdArraySerializer<TPrototype> : ITypeValida
         => ProtoIdSerializer<TPrototype>.Validate(dependencies, node);
 }
 
+[Virtual]
+public class PrototypeIdArraySerializer<TPrototype> : ITypeValidator<string[], SequenceDataNode>,
+    ITypeValidator<string[], ValueDataNode> where TPrototype : class, IPrototype
+{
+    public ValidationNode Validate(ISerializationManager serializationManager, SequenceDataNode node,
+        IDependencyCollection dependencies, ISerializationContext? context = null)
+    {
+        return new ValidatedSequenceNode(node.Select(x =>
+            x is ValueDataNode valueDataNode
+                ? ProtoIdSerializer<TPrototype>.Validate(dependencies, valueDataNode)
+                : new ErrorNode(x, $"Cannot cast node {x} to ValueDataNode.")).ToList());
+    }
+
+    public ValidationNode Validate(ISerializationManager serializationManager, ValueDataNode node,
+        IDependencyCollection dependencies, ISerializationContext? context = null)
+        => ProtoIdSerializer<TPrototype>.Validate(dependencies, node);
+}
+
