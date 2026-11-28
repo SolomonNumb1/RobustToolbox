@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -43,14 +43,41 @@ namespace Robust.Shared.ContentPack
             remove => _extraModuleLoads.Remove(value);
         }
 
+        private sealed class EngineContentLoadContext(string name, AssemblyLoadContext engineContext)
+            : AssemblyLoadContext(name)
+        {
+            protected override Assembly? Load(AssemblyName assemblyName)
+            {
+                if (assemblyName.Name?.StartsWith("Content.", StringComparison.Ordinal) == true)
+                    return null;
+
+                try
+                {
+                    return engineContext.LoadFromAssemblyName(assemblyName);
+                }
+                catch (FileNotFoundException)
+                {
+                    return null;
+                }
+            }
+        }
+
         public ModLoader()
         {
             var id = Interlocked.Increment(ref _modLoaderId);
-            _loadContext = new AssemblyLoadContext($"ModLoader-{id}");
+            var engineContext = GetLoadContextForEngine();
+            _loadContext = engineContext == AssemblyLoadContext.Default
+                ? new AssemblyLoadContext($"ModLoader-{id}")
+                : new EngineContentLoadContext($"ModLoader-{id}", engineContext);
 
             _loadContext.Resolving += ResolvingAssembly;
 
             AssemblyLoadContext.Default.Resolving += DefaultOnResolving;
+        }
+
+        private static AssemblyLoadContext GetLoadContextForEngine()
+        {
+            return AssemblyLoadContext.GetLoadContext(typeof(ModLoader).Assembly) ?? AssemblyLoadContext.Default;
         }
 
         public void SetUseLoadContext(bool useLoadContext)
@@ -335,7 +362,7 @@ namespace Robust.Shared.ContentPack
                     // Try main modules.
                     foreach (var mod in Mods)
                     {
-                        if (mod.GameAssembly.FullName == name.FullName)
+                        if (mod.GameAssembly.FullName == name.FullName || mod.GameAssembly.GetName().Name == name.Name)
                         {
                             Sawmill.Verbose($"Found assembly in modloader ALC: {mod.GameAssembly}");
                             return mod.GameAssembly;
@@ -354,32 +381,27 @@ namespace Robust.Shared.ContentPack
                     {
                         foreach (var assembly in _sideModules)
                         {
-                            if (assembly.FullName == name.FullName)
+                            if (assembly.FullName == name.FullName || assembly.GetName().Name == name.Name)
                             {
                                 Sawmill.Verbose($"Found assembly in existing side modules: {assembly}");
                                 return assembly;
                             }
                         }
 
-                        // Try to resolve assemblies in the default AssemblyLoadContext.
-                        // If we don't do this manually, the sideloading code below could load assemblies from content,
-                        // even if Robust provides its own versions.
-                        // This can lead to:
-                        // * Multiple copies of the same assembly being loaded.
-                        // * Mismatching versions of dependencies being loaded.
-                        //   * e.g. Microsoft.Extensions.Primitives 6.0 with Microsoft.Extensions.DependencyInjection 7.0
-                        //
-                        // Now, to be clear, this is 100% an error in packaging. But it's also one that's really easy to make.
-                        //
-                        try
+                        // Try to resolve assemblies in the default AssemblyLoadContext, EXCEPT for Content.* modules
+                        // which on Android are bundled in the default ALC and must prefer mounted zip assemblies.
+                        if (name.Name != null && !name.Name.StartsWith("Content."))
                         {
-                            var defaultAssembly = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(name.Name!));
-                            Sawmill.Verbose($"Found assembly through default ALC (early): {defaultAssembly}");
-                            return defaultAssembly;
-                        }
-                        catch
-                        {
-                             // Assume assembly not loadable from Robust's directory, proceed with loading from content.
+                            try
+                            {
+                                var defaultAssembly = GetLoadContextForEngine().LoadFromAssemblyName(name);
+                                Sawmill.Verbose($"Found assembly through default ALC (early): {defaultAssembly}");
+                                return defaultAssembly;
+                            }
+                            catch
+                            {
+                                 // Assume assembly not loadable from Robust's directory, proceed with loading from content.
+                            }
                         }
 
                         if (_res.TryContentFileRead($"/Assemblies/{name.Name}.dll", out var dll))

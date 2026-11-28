@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -1068,6 +1068,22 @@ namespace Robust.Shared.CompNetworkGenerator
                         raiseEv = raise;
                         fieldDeltas = fields;
                         excludeReplays = exclude;
+                    }
+                    else if (attribute.ConstructorArguments is [{Value: bool raise2}, {Value: bool fields2}])
+                    {
+                        raiseEv = raise2;
+                        fieldDeltas = fields2;
+                    }
+                    else if (attribute.ConstructorArguments is [{Value: bool raise3}])
+                    {
+                        raiseEv = raise3;
+                    }
+
+                    foreach (var named in attribute.NamedArguments)
+                    {
+                        if (string.Equals(named.Key, "RaiseAfterAutoHandleState", StringComparison.OrdinalIgnoreCase) && named.Value.Value is bool b1) raiseEv = b1;
+                        if (string.Equals(named.Key, "FieldDeltas", StringComparison.OrdinalIgnoreCase) && named.Value.Value is bool b2) fieldDeltas = b2;
+                        if (string.Equals(named.Key, "ExcludeReplays", StringComparison.OrdinalIgnoreCase) && named.Value.Value is bool b3) excludeReplays = b3;
                     }
 
                     var source = GenerateSource(context, classType, classSyntax, comp, raiseEv, fieldDeltas, excludeReplays);
