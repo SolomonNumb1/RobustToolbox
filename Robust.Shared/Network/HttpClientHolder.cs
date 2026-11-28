@@ -1,3 +1,4 @@
+using System;
 ﻿using System.Net.Http;
 using Robust.Shared.Utility;
 
@@ -31,7 +32,15 @@ internal sealed class HttpClientHolder : IHttpClientHolder
 
     public HttpClientHolder()
     {
-        Client = new HttpClient(HappyEyeballsHttp.CreateHttpHandler());
+        if (OperatingSystem.IsAndroid() &&
+            AppDomain.CurrentDomain.GetData("SS14_ANDROID_HTTP_HANDLER") is Func<HttpMessageHandler> handlerFactory)
+        {
+            Client = new HttpClient(handlerFactory());
+        }
+        else
+        {
+            Client = new HttpClient(HappyEyeballsHttp.CreateHttpHandler());
+        }
         HttpClientUserAgent.AddUserAgent(Client);
     }
 }

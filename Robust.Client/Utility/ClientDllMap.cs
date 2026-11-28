@@ -33,6 +33,10 @@ namespace Robust.Client.Utility
                 return IntPtr.Zero;
             });
 
+if (OperatingSystem.IsAndroid())
+            {
+                OpenALLibraryNameContainer.OverridePath = "libopenal_hook.so";
+            }
 #if MACOS
             OpenALLibraryNameContainer.OverridePath = "libopenal.1.dylib";
 #endif

@@ -183,7 +183,7 @@ namespace Robust.Shared.Serialization.Manager
                     call,
                     nodeParam,
                     hookCtxParam,
-                    contextParam).Compile();
+                    contextParam).Compile(preferInterpretation: OperatingSystem.IsAndroid());
             }, this);
         }
 
@@ -410,7 +410,7 @@ namespace Robust.Shared.Serialization.Manager
                 hookCtxParam,
                 contextParam,
                 instantiatorParam)
-                .Compile();
+                .Compile(preferInterpretation: OperatingSystem.IsAndroid());
         }
 
         private ISerializationManager.InstantiationDelegate<T>? UnwrapInstantiationDelegate<T>(
