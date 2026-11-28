@@ -142,7 +142,7 @@ public partial class SerializationManager
                 typeParam,
                 parentParam,
                 childParam,
-                contextParam).Compile();
+                contextParam).Compile(preferInterpretation: OperatingSystem.IsAndroid());
         }, (node, this));
     }
 

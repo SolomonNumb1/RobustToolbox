@@ -62,6 +62,8 @@ public interface ITransferManager
     internal void FrameUpdate();
     internal Task ServerHandshake(INetChannel channel);
     internal event Action ClientHandshakeComplete;
+    internal bool IsClientHandshakePending => false;
+    internal bool PollClientHandshakeComplete() => false;
 }
 
 /// <summary>
