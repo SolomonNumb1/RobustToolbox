@@ -423,6 +423,11 @@ namespace Robust.Server
 
             _modLoader.BroadcastRunLevel(ModRunLevel.PostInit);
 
+            if (options.MagicAczProvider != null)
+            {
+                _statusHost.SetMagicAczProvider(options.MagicAczProvider);
+            }
+
             _statusHost.Start();
             _hubManager.Start();
 
