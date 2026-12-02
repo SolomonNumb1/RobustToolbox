@@ -70,6 +70,18 @@ namespace Robust.Server
 
             string strVersion = Assembly.GetExecutingAssembly().GetName().Version!.ToString();
             logger.Info("Server Version " + strVersion + " -> Ready");
+            if (options.OnCommandExecutorReady != null)
+            {
+                var consoleHost = deps.Resolve<Robust.Server.Console.IServerConsoleHost>();
+                var taskManager = deps.Resolve<ITaskManager>();
+                options.OnCommandExecutorReady(cmd =>
+                {
+                    if (!string.IsNullOrWhiteSpace(cmd))
+                    {
+                        taskManager.RunOnMainThread(() => consoleHost.ExecuteCommand(null, cmd));
+                    }
+                });
+            }
             options.OnReady?.Invoke();
 
             server.MainLoop();

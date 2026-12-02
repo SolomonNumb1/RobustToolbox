@@ -9,6 +9,7 @@ namespace Robust.Server
     {
         public Assembly[]? BundledContentAssemblies { get; init; }
         public Action? OnReady { get; init; }
+        public Action<Action<string>>? OnCommandExecutorReady { get; init; }
 
         /// <summary>
         ///     Whether content sandboxing will be enabled & enforced.
