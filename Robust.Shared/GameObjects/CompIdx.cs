@@ -15,15 +15,23 @@ public readonly struct CompIdx : IEquatable<CompIdx>
     internal readonly bool Dense;
     internal readonly int DenseIndex;
 
-    internal static CompIdx Index<T>() => Store<T>.Index;
+    internal static CompIdx Index<T>() => OperatingSystem.IsAndroid()
+        ? new CompIdx(Store<T>.TypeIndex)
+        : Store<T>.Index;
 
     internal static int ArrayIndex<T>() => Index<T>().Value;
 
     internal static CompIdx GetIndex(Type type)
     {
-        return (CompIdx)typeof(Store<>)
-            .MakeGenericType(type)
-            .GetField(nameof(Store<int>.Index), BindingFlags.Static | BindingFlags.Public)!
+        var storage = typeof(Store<>).MakeGenericType(type);
+        if (OperatingSystem.IsAndroid())
+        {
+            return new CompIdx((int)storage
+                .GetField(nameof(Store<int>.TypeIndex), BindingFlags.Static | BindingFlags.Public)!
+                .GetValue(null)!);
+        }
+
+        return (CompIdx)storage.GetField(nameof(Store<int>.Index), BindingFlags.Static | BindingFlags.Public)!
             .GetValue(null)!;
     }
 
@@ -46,7 +54,7 @@ public readonly struct CompIdx : IEquatable<CompIdx>
 
     internal static bool GetDense<T>()
     {
-        return Store<T>.Index.Dense;
+        return !OperatingSystem.IsAndroid() && Store<T>.Index.Dense;
     }
 
     internal static void SetDense<T>(bool dense, int index)
@@ -67,7 +75,8 @@ public readonly struct CompIdx : IEquatable<CompIdx>
     private static class Store<T>
     {
         // ReSharper disable once StaticMemberInGenericType
-        public static CompIdx Index = new(Interlocked.Increment(ref _CompIdxMaster));
+        public static readonly int TypeIndex = Interlocked.Increment(ref _CompIdxMaster);
+        public static CompIdx Index = new(TypeIndex);
     }
 
     internal CompIdx(int value)

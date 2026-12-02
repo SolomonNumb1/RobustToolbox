@@ -501,7 +501,7 @@ namespace Robust.Shared.GameObjects
         }
 
         /// <param name="DenseIndex">Dense storage index of the component, or -1.</param>
-        internal readonly record struct ArchetypeEventEntry(CompIdx Component, int DenseIndex, DirectedRegistration Registration);
+        internal sealed record ArchetypeEventEntry(CompIdx Component, int DenseIndex, DirectedRegistration Registration);
 
         /// <summary>
         /// All directed events handled on an archetype with their handlers in order.
