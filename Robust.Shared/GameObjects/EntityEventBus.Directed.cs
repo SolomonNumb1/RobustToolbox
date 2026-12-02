@@ -2,6 +2,7 @@ using System;
 using Arch.LowLevel.Jagged;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -440,13 +441,16 @@ namespace Robust.Shared.GameObjects
             if (_subscriptionLock)
                 throw new InvalidOperationException("Subscription locked.");
 
-            if (!_comFac.TryGetRegistration(compTypeObj, out _))
+            if (!_comFac.TryGetRegistration(compTypeObj, out var registration))
             {
                 if (IgnoreUnregisteredComponents)
                     return;
 
                 throw new InvalidOperationException($"Component is not a valid reference type: {compTypeObj.Name}");
             }
+
+            if (OperatingSystem.IsAndroid())
+                compType = registration.Idx;
 
             if (eventType.GetCustomAttribute<ComponentEventAttribute>() is { } attr)
             {
@@ -465,7 +469,7 @@ namespace Robust.Shared.GameObjects
             }
 
             var orderData = orderType == null ? null : CreateOrderingData(orderType, before, after);
-            var reg = new DirectedRegistration(orderData, handler);
+            var reg = new DirectedRegistration(orderData, handler, compTypeObj);
 
             if (!_eventSubsUnfrozen[compType.Value]!.TryAdd(eventType, reg))
             {
@@ -570,7 +574,7 @@ namespace Robust.Shared.GameObjects
             // Components are fetched per handler: removed ones are skipped, added ones aren't raised on.
             foreach (var entry in entries)
             {
-                if (_entMan.TryGetComponentForEvent(euid, entry.Component, entry.DenseIndex, out var comp))
+                if (TryGetDirectedComponent(euid, entry, out var comp))
                     entry.Registration.Handler(euid, comp, ref args);
             }
         }
@@ -593,7 +597,7 @@ namespace Robust.Shared.GameObjects
                 if (j >= broadcast.Length || (i < directed.Length && directed[i].Registration.Order <= broadcast[j].Order))
                 {
                     var entry = directed[i++];
-                    if (_entMan.TryGetComponentForEvent(euid, entry.Component, entry.DenseIndex, out var comp))
+                    if (TryGetDirectedComponent(euid, entry, out var comp))
                         entry.Registration.Handler(euid, comp, ref args);
                     continue;
                 }
@@ -602,6 +606,14 @@ namespace Robust.Shared.GameObjects
                 if ((handler.Mask & EventSource.Local) != 0)
                     handler.Handler(ref args);
             }
+        }
+
+        private bool TryGetDirectedComponent(EntityUid uid, ArchetypeEventEntry entry,
+            [NotNullWhen(true)] out IComponent? component)
+        {
+            return OperatingSystem.IsAndroid()
+                ? _entMan.TryGetComponent(uid, entry.Registration.ComponentType, out component)
+                : _entMan.TryGetComponentForEvent(uid, entry.Component, entry.DenseIndex, out component);
         }
 
         public void ClearSubscriptions()
@@ -640,10 +652,11 @@ namespace Robust.Shared.GameObjects
             _eventSubsInv = null!;
         }
 
-        internal sealed class DirectedRegistration(OrderingData? ordering, DirectedEventHandler handler)
+        internal sealed class DirectedRegistration(OrderingData? ordering, DirectedEventHandler handler, Type componentType)
             : OrderedRegistration(ordering)
         {
             public readonly DirectedEventHandler Handler = handler;
+            public readonly Type ComponentType = componentType;
 
             public void SetOrder(int order)
             {
