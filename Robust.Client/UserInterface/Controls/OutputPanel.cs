@@ -269,6 +269,12 @@ namespace Robust.Client.UserInterface.Controls
             _scrollBar.ValueTarget -= _getScrollSpeed() * args.Delta.Y;
         }
 
+        public void ScrollByDelta(float deltaY)
+        {
+            _scrollBar.Value -= deltaY;
+            _scrollBar.ValueTarget = _scrollBar.Value;
+        }
+
         protected override void Resized()
         {
             base.Resized();

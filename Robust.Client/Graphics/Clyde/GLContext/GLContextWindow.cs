@@ -52,7 +52,8 @@ namespace Robust.Client.Graphics.Clyde
             }
 
             public override bool RequireWindowGL => true;
-            // ANGLE does not support main window sRGB.
+            // ANGLE on Windows does not support main window sRGB.
+            // On Android we verify actual default framebuffer sRGB encoding in DetectOpenGLFeatures.
             public override bool HasBrokenWindowSrgb => Clyde._isGLES && OperatingSystem.IsWindows();
 
             public GLContextWindow(Clyde clyde) : base(clyde)

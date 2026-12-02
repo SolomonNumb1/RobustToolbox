@@ -70,6 +70,7 @@ namespace Robust.Server
 
             string strVersion = Assembly.GetExecutingAssembly().GetName().Version!.ToString();
             logger.Info("Server Version " + strVersion + " -> Ready");
+            options.OnReady?.Invoke();
 
             server.MainLoop();
 

@@ -16,6 +16,7 @@ namespace Robust.Shared;
 internal static class ProgramShared
 {
     public static string PathOffset = "";
+    public static string? AndroidEngineResourcesPath;
 
     public static void RunExecCommands(IConsoleHost consoleHost, IReadOnlyList<string>? commands)
     {
@@ -29,27 +30,33 @@ internal static class ProgramShared
     }
 
 #if !FULL_RELEASE
-    private static string FindContentRootDir(StartType startType)
-    {
-        var relative = startType switch
-        {
-            StartType.Engine => "../../../",
-            StartType.Content => "../../",
-            StartType.Loader => throw new InvalidOperationException(),
-            StartType.ContentAppBundle => "../../../../../",
-            _ => throw new ArgumentOutOfRangeException(nameof(startType), startType, null)
-        };
-        return PathOffset + relative;
-    }
-
     private static string FindEngineRootDir(StartType startType)
     {
+        if (OperatingSystem.IsAndroid())
+            return PathOffset;
+
         var relative = startType switch
         {
             StartType.Engine => "../../",
             StartType.Content => "../../RobustToolbox/",
             StartType.Loader => throw new InvalidOperationException(),
             StartType.ContentAppBundle => "../../../../../RobustToolbox/",
+            _ => throw new ArgumentOutOfRangeException(nameof(startType), startType, null)
+        };
+        return PathOffset + relative;
+    }
+
+    private static string FindContentRootDir(StartType startType)
+    {
+        if (OperatingSystem.IsAndroid())
+            return PathOffset;
+
+        var relative = startType switch
+        {
+            StartType.Engine => "../../bin/Content.Server/",
+            StartType.Content => "../../",
+            StartType.Loader => throw new InvalidOperationException(),
+            StartType.ContentAppBundle => "../../../../../",
             _ => throw new ArgumentOutOfRangeException(nameof(startType), startType, null)
         };
         return PathOffset + relative;
@@ -64,6 +71,76 @@ internal static class ProgramShared
         }
     }
 
+    private static readonly string[] EngineResourcePrefixes =
+    {
+        "EngineCredits/",
+        "EngineFonts/",
+        "EngineLicenses/",
+        "EnginePrototypes/",
+        "Midi/",
+        "Shaders/",
+        "Textures/debugRotation.rsi/",
+        "Textures/error.rsi/",
+    };
+
+    private static readonly HashSet<string> EngineTextures = new(StringComparer.Ordinal)
+    {
+        "Textures/Interface/Default/cross.png",
+        "Textures/Interface/tilebuildoverlay.png",
+        "Textures/noSprite.png",
+        "Textures/noTile.png",
+    };
+
+    private static readonly HashSet<string> EngineLocaleFiles = new(StringComparer.Ordinal)
+    {
+        "_engine_lib.ftl",
+        "_generic.ftl",
+        "client-state-commands.ftl",
+        "color-naming.ftl",
+        "commands.ftl",
+        "controls.ftl",
+        "custom-controls.ftl",
+        "debug-builtin-connection-screen.ftl",
+        "defaultwindow.ftl",
+        "dev-window.ftl",
+        "discordRPC.ftl",
+        "entity-category.ftl",
+        "input.ftl",
+        "midi-commands.ftl",
+        "physics/grid_merging.ftl",
+        "replays.ftl",
+        "tab-container.ftl",
+        "toolshed-commands.ftl",
+        "uploadfolder.ftl",
+        "userinterface.ftl",
+        "view-variables.ftl",
+    };
+
+    private static bool IsEngineOnlyResourcePath(string path)
+    {
+        var norm = path.Replace('\\', '/').TrimStart('/');
+        for (var i = 0; i < EngineResourcePrefixes.Length; i++)
+        {
+            if (norm.StartsWith(EngineResourcePrefixes[i], StringComparison.Ordinal))
+                return true;
+        }
+
+        if (EngineTextures.Contains(norm))
+            return true;
+
+        if (norm.StartsWith("Locale/", StringComparison.Ordinal))
+        {
+            var langSlash = norm.IndexOf('/', "Locale/".Length);
+            if (langSlash > 0 && langSlash + 1 < norm.Length)
+            {
+                var relLocale = norm.Substring(langSlash + 1);
+                return EngineLocaleFiles.Contains(relLocale);
+            }
+        }
+
+        return false;
+    }
+
     internal static void DoMounts(
         IResourceManagerInternal res,
         MountOptions? options,
@@ -76,11 +153,22 @@ internal static class ProgramShared
         if (startType != StartType.Loader)
             res.MountContentDirectory(@"Resources/");
 #else
-        var engineRoot = FindEngineRootDir(startType);
-        // System.Console.WriteLine($"ENGINE DIR IS {engineRoot}");
-        res.MountContentDirectory($@"{engineRoot}Resources/");
+        var engineRoot = AndroidEngineResourcesPath ?? FindEngineRootDir(startType);
+        var effectiveLoadContent = loadContentResources && (!OperatingSystem.IsAndroid() || startType != StartType.Engine);
+        var engineZip = Path.Combine(engineRoot, "resources.zip");
+        if (File.Exists(engineZip))
+        {
+            var filter = !effectiveLoadContent && AndroidEngineResourcesPath == null && OperatingSystem.IsAndroid()
+                ? (Func<string, bool>)IsEngineOnlyResourcePath
+                : null;
+            res.MountContentPack(engineZip, filter: filter);
+        }
+        else
+        {
+            res.MountContentDirectory($@"{engineRoot}Resources/");
+        }
 
-        if (loadContentResources)
+        if (effectiveLoadContent && AndroidEngineResourcesPath == null)
         {
             var contentRootDir = FindContentRootDir(startType);
             // System.Console.WriteLine($"CONTENT DIR IS {Path.GetFullPath(contentRootDir)}");
@@ -88,12 +176,25 @@ internal static class ProgramShared
             {
                 res.MountContentDirectory("./", assembliesPath);
             }
+            else if (OperatingSystem.IsAndroid())
+            {
+                res.MountContentDirectory(PathOffset, assembliesPath);
+            }
             else
             {
                 res.MountContentDirectory($@"{contentRootDir}bin/{contentBuildDir}/", assembliesPath);
             }
 
-            res.MountContentDirectory($@"{contentRootDir}Resources/");
+            var contentZip = Path.Combine(contentRootDir, "resources.zip");
+            if (File.Exists(contentZip))
+            {
+                if (contentZip != engineZip)
+                    res.MountContentPack(contentZip);
+            }
+            else
+            {
+                res.MountContentDirectory($@"{contentRootDir}Resources/");
+            }
         }
 #endif
 

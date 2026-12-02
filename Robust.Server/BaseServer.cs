@@ -333,6 +333,12 @@ namespace Robust.Server
                 return true;
             }
 
+            if (Options.BundledContentAssemblies is { } assemblies && _modLoader is BaseModLoader baseLoader)
+            {
+                foreach (var assembly in assemblies)
+                    baseLoader.RegisterAlreadyLoadedAssembly(assembly);
+            }
+
             foreach (var loadedModule in _modLoader.LoadedModules)
             {
                 _config.LoadCVarsFromAssembly(loadedModule);
