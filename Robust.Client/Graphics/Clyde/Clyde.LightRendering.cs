@@ -399,7 +399,8 @@ namespace Robust.Client.Graphics.Clyde
 
             UpdateOcclusionGeometry(mapId, expandedBounds, eye.Position.Position);
 
-            DrawFov(viewport, eye);
+            if (eye.DrawFov && _lightManager.DrawHardFov)
+                DrawFov(viewport, eye);
 
             if (!_lightManager.DrawLighting)
             {
@@ -473,7 +474,8 @@ namespace Robust.Client.Graphics.Clyde
             DebugTools.Assert(oldTarget.Equals(_currentRenderTarget));
             DebugTools.Assert(_currentBoundRenderTarget.TextureHandle.Equals(viewport.LightRenderTarget.Texture.TextureId));
 
-            ApplyLightingFovToBuffer(viewport, eye);
+            if (eye.DrawFov && _lightManager.DrawHardFov)
+                ApplyLightingFovToBuffer(viewport, eye);
 
             var targetHandle = _enableSoftShadows ? _lightSoftShaderHandle : _lightHardShaderHandle;
             if (targetHandle == default || !_loadedShaders.TryGetValue(targetHandle, out var loadedLight))
@@ -736,34 +738,31 @@ namespace Robust.Client.Graphics.Clyde
 
             if (state.shadowCastingCount > _maxShadowcastingLights)
             {
-                // There are too many lights casting shadows to fit in the scene.
-                // This check must occur before occluder expansion, or else bad things happen.
-
                 // First, partition the array based on whether the lights are shadow casting or not
                 // (non shadow casting lights should be the first partition, shadow casting lights the second)
                 Array.Sort(_lightsToRenderList, 0, state.count, _lightCap);
 
-                // Next, sort just the shadow casting lights by distance.
+                // Next, sort just the shadow casting lights by distance so the closest lights keep shadows.
                 Array.Sort(_lightsToRenderList, state.count - state.shadowCastingCount, state.shadowCastingCount, _shadowCap);
 
-                // Then effectively delete the furthest lights, by setting the end of the array to exclude N
-                // number of shadow casting lights (where N is the number above the max number per scene.)
-                state.count -= state.shadowCastingCount - _maxShadowcastingLights;
+                if (!OperatingSystem.IsAndroid())
+                {
+                    // Desktop keeps its original cap of max lights per frame.
+                    state.count -= state.shadowCastingCount - _maxShadowcastingLights;
+                }
             }
 
-            // When culling occluders later, we can't just remove any occluders outside the worldBounds.
-            // As they could still affect the shadows of (large) light sources.
-            // We expand the world bounds so that it encompasses the center of every light source.
-            // This should make it so no culled occluder can make a difference.
-            // (if the occluder is in the current lights at all, it's still not between the light and the world bounds).
+            var renderedShadowCastingCount = AssignShadowMapRows(_lightsToRenderList.AsSpan(0, state.count), _maxShadowcastingLights);
+
+            // When culling occluders later, we only need occluders covering shadow-casting lights
+            // (shadowless lights beyond the cap don't sample the occlusion buffer).
             var expandedBounds = worldAABB;
 
             for (var i = 0; i < state.count; i++)
             {
-                expandedBounds = expandedBounds.ExtendToContain(_lightsToRenderList[i].Position);
+                if (_lightsToRenderList[i].ShadowMapIndex >= 0 || !OperatingSystem.IsAndroid())
+                    expandedBounds = expandedBounds.ExtendToContain(_lightsToRenderList[i].Position);
             }
-
-            var renderedShadowCastingCount = AssignShadowMapRows(_lightsToRenderList.AsSpan(0, state.count), _maxShadowcastingLights);
 
             _debugStats.TotalLights += state.count;
             _debugStats.ShadowLights += renderedShadowCastingCount;
