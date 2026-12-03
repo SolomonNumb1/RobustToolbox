@@ -28,6 +28,8 @@ namespace Robust.Client.Graphics.Clyde
         private bool _hasGLVertexArrayObject;
         private bool _hasGLVertexArrayObjectOes;
         private bool _hasGLFloatFramebuffers;
+        private bool _hasGLHalfFloatFramebuffers;
+        private RenderTargetColorFormat _lightMapColorFormat = RenderTargetColorFormat.Rgba8;
         private bool _hasGLES3Shaders;
         private bool HasGLAnyMapBuffer => _hasGLMapBuffer || _hasGLMapBufferRange || _hasGLMapBufferOes;
         private bool _hasGLMapBuffer;
@@ -86,6 +88,8 @@ namespace Robust.Client.Graphics.Clyde
                 _hasGLPrimitiveRestart = true;
                 _hasGLUniformBuffers = true;
                 _hasGLFloatFramebuffers = true;
+                _hasGLHalfFloatFramebuffers = true;
+                _lightMapColorFormat = RenderTargetColorFormat.R11FG11FB10F;
             }
             else
             {
@@ -111,8 +115,55 @@ namespace Robust.Client.Graphics.Clyde
                 CheckGLCap(ref _hasGLReadFramebuffer, "read_framebuffer", (3, 0));
                 CheckGLCap(ref _hasGLPrimitiveRestartFixedIndex, "primitive_restart", (3, 0));
                 CheckGLCap(ref _hasGLUniformBuffers, "uniform_buffers", (3, 0));
-                CheckGLCap(ref _hasGLFloatFramebuffers, "float_framebuffers", (3, 2), "GL_EXT_color_buffer_float");
                 CheckGLCap(ref _hasGLES3Shaders, "gles3_shaders", (3, 0));
+
+                // Float color buffers are NOT core in OpenGL ES 3.2; RG32F + linear filtering also needs
+                // GL_OES_texture_float_linear, otherwise sampling shadow/FOV maps returns (0,0,0,1) black.
+                var hasColorBufferFloat = extensions.Contains("GL_EXT_color_buffer_float");
+                var hasColorBufferHalfFloat = hasColorBufferFloat || extensions.Contains("GL_EXT_color_buffer_half_float");
+                var hasFloatLinear = extensions.Contains("GL_OES_texture_float_linear");
+                var hasHalfFloatLinear = CompareVersion(3, 0, major, minor) || extensions.Contains("GL_OES_texture_half_float_linear");
+
+                var blockFloatFbo = _cfg.GetCVar<bool>("display.ogl_block_float_framebuffers");
+                _hasGLFloatFramebuffers = !blockFloatFbo &&
+                                          hasColorBufferFloat &&
+                                          hasFloatLinear &&
+                                          ProbeFramebufferColorFormat(
+                                              PixelInternalFormat.Rg32f,
+                                              PixelFormat.Rg,
+                                              PixelType.Float,
+                                              depthStencil: true);
+
+                _hasGLHalfFloatFramebuffers = !blockFloatFbo &&
+                                              hasColorBufferHalfFloat &&
+                                              hasHalfFloatLinear &&
+                                              ProbeFramebufferColorFormat(
+                                                  PixelInternalFormat.Rgba16f,
+                                                  PixelFormat.Rgba,
+                                                  PixelType.Float,
+                                                  depthStencil: true);
+
+                if (!blockFloatFbo &&
+                    hasColorBufferFloat &&
+                    ProbeFramebufferColorFormat(
+                        PixelInternalFormat.R11fG11fB10f,
+                        PixelFormat.Rgb,
+                        PixelType.Float,
+                        depthStencil: true))
+                {
+                    _lightMapColorFormat = RenderTargetColorFormat.R11FG11FB10F;
+                }
+                else if (_hasGLHalfFloatFramebuffers)
+                {
+                    _lightMapColorFormat = RenderTargetColorFormat.Rgba16F;
+                }
+                else
+                {
+                    _lightMapColorFormat = RenderTargetColorFormat.Rgba8;
+                }
+
+                _sawmillOgl.Debug(
+                    $"  float_framebuffers: {_hasGLFloatFramebuffers} (extFloat={hasColorBufferFloat}, extHalf={hasColorBufferHalfFloat}, floatLin={hasFloatLinear}, lightFmt={_lightMapColorFormat}, blocked={blockFloatFbo})");
 
                 if (major >= 3)
                 {
@@ -239,6 +290,84 @@ namespace Robust.Client.Graphics.Clyde
                 var extensions = GL.GetString(StringName.Extensions);
                 _sawmillOgl.Debug("OpenGL Extensions: {0}", extensions);
                 return new HashSet<string>(extensions.Split(' '));
+            }
+        }
+
+        private bool ProbeFramebufferColorFormat(
+            PixelInternalFormat internalFormat,
+            PixelFormat pixFormat,
+            PixelType pixType,
+            bool depthStencil)
+        {
+            while (GL.GetError() != ErrorCode.NoError) { }
+
+            var prevFbo = GL.GetInteger(GetPName.FramebufferBinding);
+            var fbo = 0;
+            var tex = 0;
+            var rbo = 0;
+
+            try
+            {
+                fbo = GL.GenFramebuffer();
+                GL.BindFramebuffer(FramebufferTarget.Framebuffer, fbo);
+
+                tex = GL.GenTexture();
+                GL.BindTexture(TextureTarget.Texture2D, tex);
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)All.Linear);
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)All.Linear);
+                GL.TexImage2D(TextureTarget.Texture2D, 0, internalFormat, 4, 4, 0, pixFormat, pixType, System.IntPtr.Zero);
+                if (GL.GetError() != ErrorCode.NoError)
+                    return false;
+
+                GL.FramebufferTexture2D(
+                    FramebufferTarget.Framebuffer,
+                    FramebufferAttachment.ColorAttachment0,
+                    TextureTarget.Texture2D,
+                    tex,
+                    0);
+                if (GL.GetError() != ErrorCode.NoError)
+                    return false;
+
+                if (depthStencil)
+                {
+                    rbo = GL.GenRenderbuffer();
+                    GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, rbo);
+                    GL.RenderbufferStorage(RenderbufferTarget.Renderbuffer, RenderbufferStorage.Depth24Stencil8, 4, 4);
+                    if (GL.GetError() != ErrorCode.NoError)
+                        return false;
+
+                    GL.FramebufferRenderbuffer(
+                        FramebufferTarget.Framebuffer,
+                        FramebufferAttachment.DepthAttachment,
+                        RenderbufferTarget.Renderbuffer,
+                        rbo);
+                    GL.FramebufferRenderbuffer(
+                        FramebufferTarget.Framebuffer,
+                        FramebufferAttachment.StencilAttachment,
+                        RenderbufferTarget.Renderbuffer,
+                        rbo);
+                    if (GL.GetError() != ErrorCode.NoError)
+                        return false;
+                }
+
+                var status = GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+                return GL.GetError() == ErrorCode.NoError && status == FramebufferErrorCode.FramebufferComplete;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                while (GL.GetError() != ErrorCode.NoError) { }
+                GL.BindFramebuffer(FramebufferTarget.Framebuffer, prevFbo);
+                if (rbo != 0)
+                    GL.DeleteRenderbuffer(rbo);
+                if (tex != 0)
+                    GL.DeleteTexture(tex);
+                if (fbo != 0)
+                    GL.DeleteFramebuffer(fbo);
+                while (GL.GetError() != ErrorCode.NoError) { }
             }
         }
     }
