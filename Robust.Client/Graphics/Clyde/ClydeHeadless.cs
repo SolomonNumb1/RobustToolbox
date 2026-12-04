@@ -54,6 +54,7 @@ namespace Robust.Client.Graphics.Clyde
         }
 
         public ScreenCoordinates MouseScreenPosition => default;
+        public void SetSyntheticMousePosition(ScreenCoordinates coords) { }
         public IClydeDebugInfo DebugInfo { get; } = new DummyDebugInfo();
         public IClydeDebugStats DebugStats { get; } = new DummyDebugStats();
 

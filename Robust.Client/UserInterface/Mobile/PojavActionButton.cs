@@ -17,6 +17,7 @@ public enum PojavSpecialAction
     Secondary,
     KeyboardToggle,
     Throw,
+    ChatAndKeyboard,
     Custom
 }
 
@@ -31,6 +32,8 @@ public sealed partial class PojavActionButton : Control
     public float? CustomSize { get; set; }
     public bool IsCustom { get; set; }
     public bool IsEditMode { get; set; }
+    public bool IsPill { get; set; }
+    public float IdleDimMultiplier { get; set; } = 1.0f;
     public event Action? OnPositionChanged;
     public event Action<PojavActionButton>? OnConfigureRequested;
 
@@ -49,6 +52,18 @@ public sealed partial class PojavActionButton : Control
     public Action? OnPressed { get; set; }
     public Action? OnReleased { get; set; }
 
+    private const long HoldToggleThresholdMs = 260;
+
+    private readonly Label _label;
+    private bool _isPressed;
+    private Vector2? _dragTouchOffset;
+    private Vector2 _pressStartGlobal;
+    private bool _hasDragged;
+    private long? _activeFingerId;
+    private long _togglePressStartMs;
+    private bool _wasToggledAtPressStart;
+    private static bool _keyboardActive;
+
     public void ResetToggle()
     {
         if (IsToggle && IsToggled)
@@ -59,13 +74,6 @@ public sealed partial class PojavActionButton : Control
             OnReleased?.Invoke();
         }
     }
-
-    private readonly Label _label;
-    private bool _isPressed;
-    private Vector2? _dragTouchOffset;
-    private Vector2 _pressStartGlobal;
-    private bool _hasDragged;
-    private static bool _keyboardActive;
 
     public PojavActionButton(string text, Keyboard.Key? actionKey = null, PojavSpecialAction special = PojavSpecialAction.None, string id = "", bool isCustom = false)
     {
@@ -103,16 +111,33 @@ public sealed partial class PojavActionButton : Control
         return finalSize;
     }
 
-    private long? _activeFingerId;
-
     public void OnTouchDown(long fingerId)
     {
         if (IsEditMode)
             return;
 
         _activeFingerId = fingerId;
+        HandlePressDown();
+    }
+
+    public void OnTouchUp(long fingerId)
+    {
+        if (IsEditMode)
+            return;
+
+        if (_activeFingerId == fingerId || _isPressed)
+        {
+            _activeFingerId = null;
+            HandlePressUp();
+        }
+    }
+
+    private void HandlePressDown()
+    {
         if (IsToggle)
         {
+            _togglePressStartMs = Environment.TickCount64;
+            _wasToggledAtPressStart = IsToggled;
             IsToggled = !IsToggled;
             _isPressed = IsToggled;
             if (IsToggled)
@@ -128,20 +153,24 @@ public sealed partial class PojavActionButton : Control
         OnPressed?.Invoke();
     }
 
-    public void OnTouchUp(long fingerId)
+    private void HandlePressUp()
     {
-        if (IsEditMode || IsToggle)
-            return;
-
-        if (_activeFingerId == fingerId || _isPressed)
+        if (IsToggle)
         {
-            _activeFingerId = null;
-            if (_isPressed)
+            // Smart Hold-vs-Tap: holding a modifier button >= 260ms acts as a momentary Shift/Ctrl/Alt hold;
+            // short tapping latches it ON until next world click or another tap.
+            if (IsToggled && !_wasToggledAtPressStart && Environment.TickCount64 - _togglePressStartMs >= HoldToggleThresholdMs)
             {
-                _isPressed = false;
-                ExecuteUp();
-                OnReleased?.Invoke();
+                ResetToggle();
             }
+            return;
+        }
+
+        if (_isPressed)
+        {
+            _isPressed = false;
+            ExecuteUp();
+            OnReleased?.Invoke();
         }
     }
 
@@ -195,22 +224,7 @@ public sealed partial class PojavActionButton : Control
             return;
         }
 
-        if (IsToggle)
-        {
-            IsToggled = !IsToggled;
-            _isPressed = IsToggled;
-            if (IsToggled)
-                ExecuteDown();
-            else
-                ExecuteUp();
-            OnPressed?.Invoke();
-            args.Handle();
-            return;
-        }
-
-        _isPressed = true;
-        ExecuteDown();
-        OnPressed?.Invoke();
+        HandlePressDown();
         args.Handle();
     }
 
@@ -267,18 +281,7 @@ public sealed partial class PojavActionButton : Control
             return;
         }
 
-        if (IsToggle)
-        {
-            args.Handle();
-            return;
-        }
-
-        if (!_isPressed)
-            return;
-
-        _isPressed = false;
-        ExecuteUp();
-        OnReleased?.Invoke();
+        HandlePressUp();
         args.Handle();
     }
 
@@ -291,6 +294,18 @@ public sealed partial class PojavActionButton : Control
                 _clyde.MainWindow?.TextInputStart();
             else
                 _clyde.MainWindow?.TextInputStop();
+            return;
+        }
+
+        if (SpecialAction == PojavSpecialAction.ChatAndKeyboard)
+        {
+            if (ActionKey.HasValue)
+            {
+                _inputManager.KeyDown(new KeyEventArgs(ActionKey.Value, false, false, false, false, false, 0));
+                _inputManager.KeyUp(new KeyEventArgs(ActionKey.Value, false, false, false, false, false, 0));
+            }
+            _keyboardActive = true;
+            _clyde.MainWindow?.TextInputStart();
             return;
         }
 
@@ -315,7 +330,7 @@ public sealed partial class PojavActionButton : Control
 
     private void ExecuteUp()
     {
-        if (SpecialAction == PojavSpecialAction.KeyboardToggle)
+        if (SpecialAction == PojavSpecialAction.KeyboardToggle || SpecialAction == PojavSpecialAction.ChatAndKeyboard)
             return;
 
         if (SpecialAction == PojavSpecialAction.Secondary)
@@ -343,41 +358,81 @@ public sealed partial class PojavActionButton : Control
 
         var s = UIScale;
         var pixelSize = (Vector2)PixelSize;
+        if (pixelSize.X <= 2f || pixelSize.Y <= 2f)
+            return;
+
+        var active = _isPressed || IsToggled;
+        var dim = active ? 1.0f : IdleDimMultiplier;
+
+        var bg = active
+            ? new Color(AccentColor.R, AccentColor.G, AccentColor.B, 0.72f)
+            : new Color(14f / 255f, 18f / 255f, 26f / 255f, 0.66f * dim);
+
+        var border = IsEditMode
+            ? new Color(1f, 0.84f, 0.2f, 0.94f)
+            : (active
+                ? new Color(1f, 1f, 1f, 0.95f)
+                : new Color(AccentColor.R, AccentColor.G, AccentColor.B, 0.72f * dim));
+
+        _label.FontColorOverride = active ? Color.White : new Color(0.95f, 0.97f, 1f, 0.95f * dim);
+
+        if (IsPill)
+        {
+            DrawPill(handle, pixelSize, s, bg, border, active);
+            return;
+        }
+
         var center = pixelSize / 2f;
         var radius = MathF.Min(pixelSize.X, pixelSize.Y) / 2f - 1.5f * s;
         if (radius <= 0f)
             return;
-        var active = _isPressed || IsToggled;
 
-        var bg = active
-            ? new Color(AccentColor.R, AccentColor.G, AccentColor.B, 0.78f)
-            : new Color(18, 22, 32, 0.72f);
-
-        var border = IsEditMode
-            ? new Color(255, 215, 0, 240)
-            : (active ? Color.White : new Color(AccentColor.R, AccentColor.G, AccentColor.B, 0.65f));
-
-        var drawRadius = active ? MathF.Max(1f, radius - 1f * s) : radius;
+        var drawRadius = active ? MathF.Max(1f, radius - 1.5f * s) : radius;
 
         handle.DrawCircle(center, drawRadius, bg, true);
         handle.DrawCircle(center, drawRadius, border, false);
 
-        if (active)
+        if (!active && drawRadius > 4f * s)
         {
-            handle.DrawCircle(center, drawRadius * 0.75f, new Color(255, 255, 255, 40), false);
+            handle.DrawCircle(center, drawRadius - 1.2f * s, new Color(1f, 1f, 1f, 0.08f * dim), false);
+        }
+        else if (active)
+        {
+            handle.DrawCircle(center, drawRadius * 0.76f, new Color(1f, 1f, 1f, 0.20f), false);
         }
 
-        if (IsToggle && IsToggled)
+        if (IsToggle)
         {
-            var badgePos = center + new Vector2(radius * 0.6f, -radius * 0.6f);
-            handle.DrawCircle(badgePos, 4f * s, Color.White, true);
-            handle.DrawCircle(badgePos, 2.5f * s, new Color(46, 204, 113), true);
+            var badgePos = center + new Vector2(radius * 0.58f, -radius * 0.58f);
+            if (IsToggled)
+            {
+                handle.DrawCircle(badgePos, 4.2f * s, Color.White, true);
+                handle.DrawCircle(badgePos, 2.7f * s, new Color(46f / 255f, 204f / 255f, 113f / 255f, 1f), true);
+            }
+            else
+            {
+                handle.DrawCircle(badgePos, 2.5f * s, new Color(AccentColor.R, AccentColor.G, AccentColor.B, 0.55f * dim), true);
+            }
         }
 
         if (IsEditMode)
         {
             var box = UIBox2.FromDimensions(Vector2.Zero, pixelSize);
-            handle.DrawRect(box, new Color(255, 215, 0, 140), false);
+            handle.DrawRect(box, new Color(1f, 0.84f, 0.2f, 0.55f), false);
         }
+    }
+
+    private void DrawPill(DrawingHandleScreen handle, Vector2 pixelSize, float s, Color bg, Color border, bool active)
+    {
+        var pad = 1f * s;
+        var box = new UIBox2(pad, pad, pixelSize.X - pad, pixelSize.Y - pad);
+        handle.DrawRect(box, bg, true);
+        handle.DrawRect(box, border, false);
+
+        var accentLineH = MathF.Max(1.5f, 2f * s);
+        var lineColor = active
+            ? Color.White
+            : new Color(AccentColor.R, AccentColor.G, AccentColor.B, 0.78f * IdleDimMultiplier);
+        handle.DrawRect(new UIBox2(pad + 1f * s, pad + 1f * s, pixelSize.X - pad - 1f * s, pad + 1f * s + accentLineH), lineColor, true);
     }
 }

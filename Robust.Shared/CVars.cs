@@ -1394,6 +1394,12 @@ namespace Robust.Shared
             CVarDef.Create("mobile.thumbstick_scale", 1.0f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
         /// <summary>
+        /// Enable floating/dynamic origin for the left virtual thumbstick when touching the bottom-left zone.
+        /// </summary>
+        public static readonly CVarDef<bool> MobileFloatingStick =
+            CVarDef.Create("mobile.floating_stick", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+        /// <summary>
         /// The window icon set to use. Overriden by <c>GameControllerOptions</c> on startup.
         /// </summary>
         /// <remarks>

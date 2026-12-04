@@ -29,9 +29,10 @@ public sealed partial class MobileControlsOverlay : Control
     [Dependency] private readonly IClyde _clyde = default!;
     [Dependency] private readonly IResourceManager _res = default!;
     [Dependency] private readonly IBaseClient _client = default!;
-
+    [Dependency] private readonly IInputManager _inputManager = default!;
 
     public static bool IsEditMode { get; private set; }
+    public static bool IsSdlTouchMouseClaimedByHud { get; private set; }
 
     private readonly VirtualThumbstick _thumbstick;
     public static bool IsSecondaryActive { get; set; }
@@ -99,6 +100,7 @@ public sealed partial class MobileControlsOverlay : Control
 
     private readonly PojavActionButton _useButton;
     private readonly PojavActionButton _interactButton;
+    private readonly PojavActionButton _combatButton;
     private readonly PojavActionButton _secButton;
     private readonly PojavActionButton _handButton;
     private readonly PojavActionButton _dropButton;
@@ -107,19 +109,31 @@ public sealed partial class MobileControlsOverlay : Control
     private readonly PojavActionButton _throwButton;
 
     private readonly Dictionary<long, Control> _claimedTouches = new();
-
-
+    private readonly HashSet<long> _allActiveFingers = new();
+    private readonly Dictionary<long, Vector2> _worldFingerPositions = new();
+    private long? _sdlTouchMouseFingerId;
+    private long? _syntheticWorldFingerId;
+    private bool _isPinching;
+    private long _pinchFingerA;
+    private long _pinchFingerB;
+    private float _pinchLastTriggerDist;
 
     private readonly PojavActionButton _escButton;
     private readonly PojavActionButton _keybButton;
     private readonly PojavActionButton _editButton;
     private readonly PojavActionButton _hideButton;
+    private readonly PojavActionButton _moreButton;
+
+    private readonly Control _quickDrawerContainer;
+    private readonly List<PojavActionButton> _quickDrawerButtons = new();
+    private bool _quickDrawerOpen;
 
     private readonly Control _clusterContainer;
     private readonly Control _topUtilityContainer;
     private readonly Control _editorBarContainer;
     private readonly Label _editorBanner;
     private readonly Button _addBtn;
+    private readonly Button _floatStickBtn;
     private readonly Button _scaleMinusBtn;
     private readonly Button _scalePlusBtn;
     private readonly Button _resetBtn;
@@ -189,7 +203,7 @@ public sealed partial class MobileControlsOverlay : Control
         _thumbstick.OnPositionChanged += SaveLayout;
         _thumbstick.OnStickSteering += () =>
         {
-            if (IsExamActive || IoCManager.Resolve<IInputManager>().IsKeyDown(Keyboard.Key.Shift))
+            if (IsExamActive || _inputManager.IsKeyDown(Keyboard.Key.Shift))
             {
                 ResetExamMode();
             }
@@ -220,6 +234,7 @@ public sealed partial class MobileControlsOverlay : Control
 
         _useButton = CreateButton("USE", Keyboard.Key.Z, id: "use", accent: new Color(0, 180, 216));
         _interactButton = CreateButton("INTER", Keyboard.Key.E, id: "inter", accent: new Color(46, 204, 113));
+        _combatButton = CreateButton("CMBT", Keyboard.Key.Num1, id: "cmbt", accent: new Color(231, 76, 60));
         _secButton = CreateButton("SEC", null, PojavSpecialAction.Secondary, id: "sec", accent: new Color(230, 126, 34), isToggle: true);
         _secButton.OnPressed = () =>
         {
@@ -227,7 +242,7 @@ public sealed partial class MobileControlsOverlay : Control
         };
         _staticSecButton = _secButton;
         _handButton = CreateButton("HAND", Keyboard.Key.X, id: "hand", accent: new Color(243, 156, 18));
-        _dropButton = CreateButton("DROP", Keyboard.Key.Q, id: "drop", accent: new Color(231, 76, 60));
+        _dropButton = CreateButton("DROP", Keyboard.Key.Q, id: "drop", accent: new Color(224, 86, 86));
         _altButton = CreateButton("ALT", Keyboard.Key.Alt, id: "alt", accent: new Color(241, 196, 15), isToggle: true);
         _altButton.OnPressed = () =>
         {
@@ -282,6 +297,10 @@ public sealed partial class MobileControlsOverlay : Control
         _addBtn.OnPressed += _ => OpenAddButtonDialog();
         barLayout.AddChild(_addBtn);
 
+        _floatStickBtn = new Button { Text = "STICK: FLOAT" };
+        _floatStickBtn.OnPressed += _ => ToggleFloatingStick();
+        barLayout.AddChild(_floatStickBtn);
+
         _scaleMinusBtn = new Button { Text = "SCALE -" };
         _scaleMinusBtn.OnPressed += _ => AdjustScale(-0.1f);
         barLayout.AddChild(_scaleMinusBtn);
@@ -310,14 +329,37 @@ public sealed partial class MobileControlsOverlay : Control
         };
         AddChild(_topUtilityContainer);
 
-        _escButton = CreateUtilityButton("ESC", Keyboard.Key.Escape, id: "esc");
-        _keybButton = CreateUtilityButton("KEYB", null, PojavSpecialAction.KeyboardToggle, id: "keyb");
+        _quickDrawerContainer = new Control
+        {
+            Visible = false,
+            MouseFilter = MouseFilterMode.Ignore,
+            HorizontalExpand = true,
+            VerticalExpand = true
+        };
+        AddChild(_quickDrawerContainer);
 
-        _editButton = CreateUtilityButton("EDIT", null, PojavSpecialAction.Custom, id: "edit");
+        _escButton = CreateUtilityButton("ESC", Keyboard.Key.Escape, id: "esc", accent: new Color(160, 175, 195));
+        _keybButton = CreateUtilityButton("KB", null, PojavSpecialAction.KeyboardToggle, id: "keyb", accent: new Color(130, 180, 230));
+
+        _editButton = CreateUtilityButton("EDIT", null, PojavSpecialAction.Custom, id: "edit", accent: new Color(241, 196, 15));
         _editButton.OnPressed = ToggleEditMode;
 
-        _hideButton = CreateUtilityButton("HIDE", null, PojavSpecialAction.Custom, id: "hide");
+        _hideButton = CreateUtilityButton("HIDE", null, PojavSpecialAction.Custom, id: "hide", accent: new Color(160, 175, 195));
         _hideButton.OnPressed = ToggleControlsVisibility;
+
+        _moreButton = CreateUtilityButton("MORE", null, PojavSpecialAction.Custom, id: "more", accent: new Color(0, 180, 216));
+        _moreButton.OnPressed = () => SetQuickDrawerOpen(!_quickDrawerOpen);
+
+        CreateQuickDrawerButton("CHAT", Keyboard.Key.T, PojavSpecialAction.ChatAndKeyboard, new Color(52, 152, 219), autoClose: true);
+        CreateQuickDrawerButton("ROT", Keyboard.Key.R, PojavSpecialAction.None, new Color(243, 156, 18), autoClose: true);
+        CreateQuickDrawerButton("STOP", Keyboard.Key.H, PojavSpecialAction.None, new Color(155, 89, 182), autoClose: true);
+        CreateQuickDrawerButton("INV", Keyboard.Key.I, PojavSpecialAction.None, new Color(26, 188, 156), autoClose: true);
+        CreateQuickDrawerButton("CRFT", Keyboard.Key.G, PojavSpecialAction.None, new Color(230, 126, 34), autoClose: true);
+        CreateQuickDrawerButton("CHAR", Keyboard.Key.U, PojavSpecialAction.None, new Color(120, 170, 230), autoClose: true);
+        CreateQuickDrawerButton("EMOT", Keyboard.Key.Y, PojavSpecialAction.None, new Color(241, 196, 15), autoClose: true);
+        CreateQuickDrawerButton("Z+", Keyboard.Key.NumpadNum6, PojavSpecialAction.None, new Color(46, 204, 113), autoClose: false);
+        CreateQuickDrawerButton("Z-", Keyboard.Key.NumpadNum4, PojavSpecialAction.None, new Color(46, 204, 113), autoClose: false);
+        CreateQuickDrawerButton("1:1", Keyboard.Key.NumpadNum5, PojavSpecialAction.None, new Color(160, 175, 195), autoClose: true);
 
         AddChild(_modalOverlay);
 
@@ -422,6 +464,7 @@ public sealed partial class MobileControlsOverlay : Control
 
         LoadSavedLayout();
         UpdateStyling();
+        _cfg.OnValueChanged(CVars.MobileFloatingStick, _ => UpdateStyling());
         InitializeServerLayoutPrompt();
         DumpMobileDebugInfo();
     }
@@ -447,11 +490,60 @@ public sealed partial class MobileControlsOverlay : Control
         return btn;
     }
 
-    private PojavActionButton CreateUtilityButton(string text, Keyboard.Key? actionKey = null, PojavSpecialAction special = PojavSpecialAction.None, string id = "")
+    private PojavActionButton CreateUtilityButton(
+        string text,
+        Keyboard.Key? actionKey = null,
+        PojavSpecialAction special = PojavSpecialAction.None,
+        string id = "",
+        Color? accent = null,
+        bool isToggle = false)
     {
-        var btn = new PojavActionButton(text, actionKey, special, id, isCustom: false);
+        var btn = new PojavActionButton(text, actionKey, special, id, isCustom: false)
+        {
+            IsPill = true,
+            IdleDimMultiplier = 0.78f,
+            AccentColor = accent ?? new Color(160, 175, 195),
+            IsToggle = isToggle
+        };
         _topUtilityContainer.AddChild(btn);
         return btn;
+    }
+
+    private PojavActionButton CreateQuickDrawerButton(
+        string text,
+        Keyboard.Key? actionKey,
+        PojavSpecialAction special,
+        Color accent,
+        bool autoClose)
+    {
+        var btn = new PojavActionButton(text, actionKey, special, $"quick_{text.ToLowerInvariant()}", isCustom: false)
+        {
+            IsPill = true,
+            IdleDimMultiplier = 0.92f,
+            AccentColor = accent
+        };
+        if (autoClose)
+        {
+            btn.OnReleased = () => SetQuickDrawerOpen(false);
+        }
+        _quickDrawerButtons.Add(btn);
+        _quickDrawerContainer.AddChild(btn);
+        return btn;
+    }
+
+    private void SetQuickDrawerOpen(bool open)
+    {
+        _quickDrawerOpen = open && !_controlsHidden && !IsEditMode;
+        _quickDrawerContainer.Visible = _quickDrawerOpen;
+        _moreButton.IsToggled = _quickDrawerOpen;
+        InvalidateArrange();
+    }
+
+    private void ToggleFloatingStick()
+    {
+        var next = !_cfg.GetCVar(CVars.MobileFloatingStick);
+        _cfg.SetCVar(CVars.MobileFloatingStick, next);
+        UpdateStyling();
     }
 
     private void SetDialogKey(string keyName)
@@ -554,7 +646,7 @@ public sealed partial class MobileControlsOverlay : Control
             return;
 
         var btn = _currentEditingButton;
-        if (btn == _editButton || btn == _hideButton || btn == _escButton || btn == _keybButton)
+        if (btn == _editButton || btn == _hideButton || btn == _escButton || btn == _keybButton || btn == _moreButton)
             return;
 
         _deletedButtonIds.Add(btn.Id);
@@ -637,6 +729,8 @@ public sealed partial class MobileControlsOverlay : Control
     {
         IsEditMode = !IsEditMode;
         System.Console.WriteLine($"[MobileEdit] ToggleEditMode now={IsEditMode} buttons={_allButtons.Count}");
+        ReleaseAllTouchState();
+        SetQuickDrawerOpen(false);
         MouseFilter = IsEditMode ? MouseFilterMode.Stop : MouseFilterMode.Ignore;
         _editorBarContainer.Visible = IsEditMode;
         _editButton.Text = IsEditMode ? "DONE" : "EDIT";
@@ -716,37 +810,123 @@ public sealed partial class MobileControlsOverlay : Control
         _controlsHidden = !_controlsHidden;
         _clusterContainer.Visible = !_controlsHidden;
         _editButton.Visible = !_controlsHidden;
+        _moreButton.Visible = !_controlsHidden;
+        if (_controlsHidden)
+            SetQuickDrawerOpen(false);
         _hideButton.Text = _controlsHidden ? "SHOW" : "HIDE";
 
         if (_controlsHidden)
         {
-            _thumbstick.ReleaseStick();
-            foreach (var btn in _allButtons)
-            {
-                btn.Release();
-            }
+            ReleaseAllTouchState();
         }
+    }
+
+    private void ReleaseAllTouchState()
+    {
+        _claimedTouches.Clear();
+        _allActiveFingers.Clear();
+        _worldFingerPositions.Clear();
+        _sdlTouchMouseFingerId = null;
+        IsSdlTouchMouseClaimedByHud = false;
+        _isPinching = false;
+
+        if (_syntheticWorldFingerId != null)
+        {
+            _syntheticWorldFingerId = null;
+            _inputManager.KeyUp(new KeyEventArgs(Keyboard.Key.MouseLeft, false, false, false, false, false, 0));
+        }
+
+        _thumbstick.ReleaseStick();
+        foreach (var btn in _allButtons)
+            btn.Release();
+        foreach (var btn in _quickDrawerButtons)
+            btn.Release();
+    }
+
+    private bool IsWorldCoordinate(ScreenCoordinates coords)
+    {
+        var hit = _uiMgr.MouseGetControl(coords);
+        return hit == null || hit is CustomControls.IViewportControl;
+    }
+
+    private bool IsInFloatingStickZone(ScreenCoordinates coords)
+    {
+        if (!_thumbstick.FloatingMode || Size.X <= 0f || Size.Y <= 0f)
+            return false;
+
+        var uiScale = MathF.Max(0.1f, UIScale);
+        var local = coords.Position / uiScale;
+        if (local.X < Size.X * 0.035f || local.X > Size.X * 0.40f)
+            return false;
+        if (local.Y < Size.Y * 0.34f || local.Y > Size.Y * 0.90f)
+            return false;
+
+        return IsWorldCoordinate(coords);
+    }
+
+    private void PulseKey(Keyboard.Key key)
+    {
+        _inputManager.KeyDown(new KeyEventArgs(key, false, false, false, false, false, 0));
+        _inputManager.KeyUp(new KeyEventArgs(key, false, false, false, false, false, 0));
     }
 
     public bool HandleTouch(TouchFingerEventArgs args)
     {
         if (!VisibleInTree)
+        {
+            ReleaseAllTouchState();
             return false;
+        }
 
         if (_modalOverlay.Visible || IsEditMode)
+        {
+            ReleaseAllTouchState();
             return false;
+        }
 
         switch (args.Action)
         {
             case TouchFingerAction.Down:
             {
-                var stickPos = args.Coordinates.Position / _thumbstick.UIScale - _thumbstick.GlobalPosition;
-                if (_thumbstick.VisibleInTree && _thumbstick.HasPoint(stickPos))
+                if (_allActiveFingers.Count == 0)
+                    _sdlTouchMouseFingerId = args.FingerId;
+                _allActiveFingers.Add(args.FingerId);
+
+                PojavActionButton[] topBtns = [_editButton, _hideButton, _escButton, _keybButton, _moreButton];
+                foreach (var btn in topBtns)
                 {
-                    _claimedTouches[args.FingerId] = _thumbstick;
-                    _thumbstick.OnTouchDown(args.FingerId, stickPos);
-                    return true;
+                    var btnPos = args.Coordinates.Position / btn.UIScale - btn.GlobalPosition;
+                    if (btn.VisibleInTree && btn.HasPoint(btnPos))
+                    {
+                        _claimedTouches[args.FingerId] = btn;
+                        if (args.FingerId == _sdlTouchMouseFingerId)
+                            IsSdlTouchMouseClaimedByHud = true;
+                        btn.OnTouchDown(args.FingerId);
+                        return true;
+                    }
                 }
+
+                if (_quickDrawerOpen && _quickDrawerContainer.VisibleInTree)
+                {
+                    for (int i = _quickDrawerButtons.Count - 1; i >= 0; i--)
+                    {
+                        var qbtn = _quickDrawerButtons[i];
+                        var btnPos = args.Coordinates.Position / qbtn.UIScale - qbtn.GlobalPosition;
+                        if (qbtn.VisibleInTree && qbtn.HasPoint(btnPos))
+                        {
+                            _claimedTouches[args.FingerId] = qbtn;
+                            if (args.FingerId == _sdlTouchMouseFingerId)
+                                IsSdlTouchMouseClaimedByHud = true;
+                            qbtn.OnTouchDown(args.FingerId);
+                            return true;
+                        }
+                    }
+
+                    SetQuickDrawerOpen(false);
+                }
+
+                if (_controlsHidden)
+                    return false;
 
                 for (int i = _allButtons.Count - 1; i >= 0; i--)
                 {
@@ -755,21 +935,68 @@ public sealed partial class MobileControlsOverlay : Control
                     if (btn.VisibleInTree && btn.HasPoint(btnPos))
                     {
                         _claimedTouches[args.FingerId] = btn;
+                        if (args.FingerId == _sdlTouchMouseFingerId)
+                            IsSdlTouchMouseClaimedByHud = true;
                         btn.OnTouchDown(args.FingerId);
                         return true;
                     }
                 }
 
-                PojavActionButton[] topBtns = [_editButton, _hideButton, _escButton, _keybButton];
-                foreach (var btn in topBtns)
+                if (_thumbstick.VisibleInTree && !_thumbstick.IsPressed)
                 {
-                    var btnPos = args.Coordinates.Position / btn.UIScale - btn.GlobalPosition;
-                    if (btn.VisibleInTree && btn.HasPoint(btnPos))
+                    var stickPos = args.Coordinates.Position / _thumbstick.UIScale - _thumbstick.GlobalPosition;
+                    var directHit = _thumbstick.HasPoint(stickPos);
+                    var floatingHit = !directHit && IsInFloatingStickZone(args.Coordinates);
+                    if (directHit || floatingHit)
                     {
-                        _claimedTouches[args.FingerId] = btn;
-                        btn.OnTouchDown(args.FingerId);
+                        _claimedTouches[args.FingerId] = _thumbstick;
+                        if (args.FingerId == _sdlTouchMouseFingerId)
+                            IsSdlTouchMouseClaimedByHud = true;
+                        _thumbstick.OnTouchDown(args.FingerId, stickPos, anchorAtTouch: floatingHit);
                         return true;
                     }
+                }
+
+                _worldFingerPositions[args.FingerId] = args.Coordinates.Position;
+
+                // Two unclaimed fingers over the open world engage smooth Pinch-to-Zoom.
+                if (_worldFingerPositions.Count == 2 && IsWorldCoordinate(args.Coordinates))
+                {
+                    long? firstFinger = null;
+                    Vector2 firstPos = default;
+                    foreach (var kv in _worldFingerPositions)
+                    {
+                        if (kv.Key != args.FingerId)
+                        {
+                            firstFinger = kv.Key;
+                            firstPos = kv.Value;
+                            break;
+                        }
+                    }
+
+                    if (firstFinger.HasValue)
+                    {
+                        if (_syntheticWorldFingerId != null)
+                        {
+                            _syntheticWorldFingerId = null;
+                            _inputManager.KeyUp(new KeyEventArgs(Keyboard.Key.MouseLeft, false, false, false, false, false, 0));
+                        }
+                        _isPinching = true;
+                        _pinchFingerA = firstFinger.Value;
+                        _pinchFingerB = args.FingerId;
+                        _pinchLastTriggerDist = MathF.Max(24f, Vector2.Distance(firstPos, args.Coordinates.Position));
+                        return true;
+                    }
+                }
+
+                // Multi-touch Twin-Stick: when another finger (e.g. thumbstick) owns SDL touch-mouse,
+                // let a second finger still aim and tap/fire in the world or UI!
+                if (args.FingerId != _sdlTouchMouseFingerId && _syntheticWorldFingerId == null)
+                {
+                    _syntheticWorldFingerId = args.FingerId;
+                    (_clyde as IClydeInternal)?.SetSyntheticMousePosition(args.Coordinates);
+                    _inputManager.KeyDown(new KeyEventArgs(Keyboard.Key.MouseLeft, false, false, false, false, false, 0));
+                    return true;
                 }
 
                 return false;
@@ -787,12 +1014,62 @@ public sealed partial class MobileControlsOverlay : Control
                     return true;
                 }
 
+                if (_worldFingerPositions.ContainsKey(args.FingerId))
+                {
+                    _worldFingerPositions[args.FingerId] = args.Coordinates.Position;
+
+                    if (_isPinching && (args.FingerId == _pinchFingerA || args.FingerId == _pinchFingerB))
+                    {
+                        if (_worldFingerPositions.TryGetValue(_pinchFingerA, out var posA) &&
+                            _worldFingerPositions.TryGetValue(_pinchFingerB, out var posB))
+                        {
+                            var dist = Vector2.Distance(posA, posB);
+                            if (_pinchLastTriggerDist > 24f && dist > 16f)
+                            {
+                                var ratio = dist / _pinchLastTriggerDist;
+                                if (ratio >= 1.25f)
+                                {
+                                    PulseKey(Keyboard.Key.NumpadNum6);
+                                    _pinchLastTriggerDist = dist;
+                                }
+                                else if (ratio <= 0.80f)
+                                {
+                                    PulseKey(Keyboard.Key.NumpadNum4);
+                                    _pinchLastTriggerDist = dist;
+                                }
+                            }
+                        }
+                        return true;
+                    }
+
+                    if (_syntheticWorldFingerId == args.FingerId)
+                    {
+                        (_clyde as IClydeInternal)?.SetSyntheticMousePosition(args.Coordinates);
+                        return true;
+                    }
+                }
+
                 return false;
             }
 
             case TouchFingerAction.Up:
             case TouchFingerAction.Cancel:
             {
+                _allActiveFingers.Remove(args.FingerId);
+                _worldFingerPositions.Remove(args.FingerId);
+
+                if (args.FingerId == _sdlTouchMouseFingerId)
+                {
+                    _sdlTouchMouseFingerId = null;
+                    IsSdlTouchMouseClaimedByHud = false;
+                }
+
+                if (_allActiveFingers.Count == 0)
+                {
+                    _sdlTouchMouseFingerId = null;
+                    IsSdlTouchMouseClaimedByHud = false;
+                }
+
                 if (_claimedTouches.Remove(args.FingerId, out var target))
                 {
                     if (target is VirtualThumbstick stick)
@@ -806,13 +1083,25 @@ public sealed partial class MobileControlsOverlay : Control
                     return true;
                 }
 
+                if (_isPinching && (args.FingerId == _pinchFingerA || args.FingerId == _pinchFingerB))
+                {
+                    _isPinching = false;
+                    return true;
+                }
+
+                if (_syntheticWorldFingerId == args.FingerId)
+                {
+                    _syntheticWorldFingerId = null;
+                    _inputManager.KeyUp(new KeyEventArgs(Keyboard.Key.MouseLeft, false, false, false, false, false, 0));
+                    return true;
+                }
+
                 return false;
             }
         }
 
         return false;
     }
-
 
     public void UpdateStyling()
     {
@@ -821,6 +1110,12 @@ public sealed partial class MobileControlsOverlay : Control
 
         var enabled = _cfg.GetCVar(CVars.MobileTouchControls);
         Visible = enabled;
+        if (!enabled)
+            ReleaseAllTouchState();
+
+        var floating = _cfg.GetCVar(CVars.MobileFloatingStick);
+        _thumbstick.FloatingMode = floating;
+        _floatStickBtn.Text = floating ? "STICK: FLOAT" : "STICK: FIXED";
     }
 
     private void LoadSavedLayout()
@@ -929,6 +1224,7 @@ public sealed partial class MobileControlsOverlay : Control
         _deletedButtonIds.Remove("hide");
         _deletedButtonIds.Remove("esc");
         _deletedButtonIds.Remove("keyb");
+        _deletedButtonIds.Remove("more");
 
         for (int i = _allButtons.Count - 1; i >= 0; i--)
         {
@@ -975,14 +1271,14 @@ public sealed partial class MobileControlsOverlay : Control
 
         foreach (var delId in _deletedButtonIds)
         {
-            if (delId == "edit" || delId == "hide" || delId == "esc" || delId == "keyb")
+            if (delId == "edit" || delId == "hide" || delId == "esc" || delId == "keyb" || delId == "more")
                 continue;
             parts.Add($"del:{delId}");
         }
 
         foreach (var btn in _allButtons)
         {
-            if (btn == _editButton || btn == _hideButton || btn == _escButton || btn == _keybButton)
+            if (btn == _editButton || btn == _hideButton || btn == _escButton || btn == _keybButton || btn == _moreButton)
                 continue;
 
             var posX = btn.CustomPosition?.X ?? btn.DefaultPosition.X;
@@ -1022,6 +1318,7 @@ public sealed partial class MobileControlsOverlay : Control
             sb.AppendLine($"mobile.touch_controls={_cfg.GetCVar(CVars.MobileTouchControls)}");
             sb.AppendLine($"mobile.controls_scale={_cfg.GetCVar(CVars.MobileControlsScale).ToString(CultureInfo.InvariantCulture)}");
             sb.AppendLine($"mobile.controls_opacity={_cfg.GetCVar(CVars.MobileControlsOpacity).ToString(CultureInfo.InvariantCulture)}");
+            sb.AppendLine($"mobile.floating_stick={_cfg.GetCVar(CVars.MobileFloatingStick)}");
             sb.AppendLine($"mobile.controls_layout={_cfg.GetCVar(CVars.MobileControlsLayout)}");
             sb.AppendLine($"display.uiScale={_cfg.GetCVar(CVars.DisplayUIScale).ToString(CultureInfo.InvariantCulture)}");
             sb.AppendLine($"stick_default={_thumbstick.DefaultPosition} stick_custom={_thumbstick.CustomPosition?.ToString() ?? "<none>"}");
@@ -1088,91 +1385,120 @@ public sealed partial class MobileControlsOverlay : Control
 
         _clusterContainer.Arrange(new UIBox2(Vector2.Zero, finalSize));
         _topUtilityContainer.Arrange(new UIBox2(Vector2.Zero, finalSize));
+        _quickDrawerContainer.Arrange(new UIBox2(Vector2.Zero, finalSize));
 
         var scale = Math.Clamp(_cfg.GetCVar(CVars.MobileControlsScale), 0.6f, 3.0f);
         var stickScale = Math.Clamp(_cfg.GetCVar(CVars.MobileThumbstickScale), 0.5f, 2.0f);
+        var screenFit = Math.Clamp(MathF.Min(finalSize.Y / 720f, finalSize.X / 1280f), 0.75f, 2.40f);
+        var uScale = (scale / 2.0f) * screenFit;
 
-        var stickRadius = 75f * scale * stickScale;
+        var stickRadius = 70f * uScale * stickScale;
         var stickDiameter = stickRadius * 2f;
-        var stickMarginX = 35f * scale;
+        var stickMarginX = 64f * uScale;
 
         _thumbstick.Radius = stickRadius;
-        _thumbstick.KnobRadius = 32f * scale * stickScale;
-        _thumbstick.Deadzone = 10f * scale * stickScale;
+        _thumbstick.KnobRadius = 29f * uScale * stickScale;
+        _thumbstick.Deadzone = 10f * uScale * stickScale;
 
-        var stickCenterY = finalSize.Y * 0.66f;
+        var stickCenterY = finalSize.Y * 0.65f;
         var defaultStickY = stickCenterY - stickRadius;
         var defaultStickPos = new Vector2(stickMarginX, defaultStickY);
         var stickSize = new Vector2(stickDiameter + 20f, stickDiameter + 20f);
         ArrangeChild(_thumbstick, defaultStickPos, stickSize, finalSize);
 
-        var useSize = 54f * scale;
-        var useDefPos = new Vector2(finalSize.X - useSize - 56f * scale, finalSize.Y * 0.56f);
+        // Ergonomic Right-Thumb Arc scaled cleanly relative to phone viewport size,
+        // anchored in bottom-right cleanly below Chat and inside Status HUD / outside Hotbar.
+        var useSize = 80f * uScale;
+        var useDefPos = new Vector2(finalSize.X - useSize - 52f * uScale, finalSize.Y - useSize - 18f * uScale);
         ArrangeChild(_useButton, useDefPos, new Vector2(useSize, useSize), finalSize);
 
-        var interSize = 48f * scale;
-        var interDefPos = new Vector2(useDefPos.X - interSize - 16f * scale, useDefPos.Y + 14f * scale);
+        var interSize = 68f * uScale;
+        var interDefPos = new Vector2(useDefPos.X - interSize - 14f * uScale, useDefPos.Y - 6f * uScale);
         ArrangeChild(_interactButton, interDefPos, new Vector2(interSize, interSize), finalSize);
 
-        var secSize = 46f * scale;
-        var secDefPos = new Vector2(interDefPos.X - secSize - 14f * scale, interDefPos.Y + 12f * scale);
-        ArrangeChild(_secButton, secDefPos, new Vector2(secSize, secSize), finalSize);
+        var cmbtSize = 68f * uScale;
+        var cmbtDefPos = new Vector2(interDefPos.X - cmbtSize - 12f * uScale, interDefPos.Y - 20f * uScale);
+        ArrangeChild(_combatButton, cmbtDefPos, new Vector2(cmbtSize, cmbtSize), finalSize);
 
-        var handSize = 44f * scale;
-        var handDefPos = new Vector2(useDefPos.X + 4f * scale, useDefPos.Y - handSize - 16f * scale);
+        var handSize = 64f * uScale;
+        var handDefPos = new Vector2(useDefPos.X + 4f * uScale, useDefPos.Y - handSize - 14f * uScale);
         ArrangeChild(_handButton, handDefPos, new Vector2(handSize, handSize), finalSize);
 
-        var dropSize = 42f * scale;
-        var dropDefPos = new Vector2(interDefPos.X - 2f * scale, interDefPos.Y - dropSize - 18f * scale);
-        ArrangeChild(_dropButton, dropDefPos, new Vector2(dropSize, dropSize), finalSize);
+        var throwSize = 64f * uScale;
+        var throwDefPos = new Vector2(interDefPos.X - 2f * uScale, interDefPos.Y - throwSize - 14f * uScale);
+        ArrangeChild(_throwButton, throwDefPos, new Vector2(throwSize, throwSize), finalSize);
 
-        var altSize = 42f * scale;
-        var altDefPos = new Vector2(secDefPos.X, secDefPos.Y - altSize - 16f * scale);
-        ArrangeChild(_altButton, altDefPos, new Vector2(altSize, altSize), finalSize);
-
-        var examSize = 42f * scale;
-        var examDefPos = new Vector2(dropDefPos.X, dropDefPos.Y - examSize - 14f * scale);
-        ArrangeChild(_examButton, examDefPos, new Vector2(examSize, examSize), finalSize);
-
-        var pullSize = 42f * scale;
-        var pullDefPos = new Vector2(altDefPos.X, altDefPos.Y - pullSize - 14f * scale);
-        ArrangeChild(_pullButton, pullDefPos, new Vector2(pullSize, pullSize), finalSize);
-
-        var bagSize = 44f * scale;
-        var bagDefPos = new Vector2(handDefPos.X, handDefPos.Y - bagSize - 16f * scale);
+        var bagSize = 60f * uScale;
+        var bagDefPos = new Vector2(handDefPos.X + 2f * uScale, handDefPos.Y - bagSize - 12f * uScale);
         ArrangeChild(_bagButton, bagDefPos, new Vector2(bagSize, bagSize), finalSize);
 
-        var throwSize = 42f * scale;
-        var throwDefPos = new Vector2(examDefPos.X, examDefPos.Y - throwSize - 14f * scale);
-        ArrangeChild(_throwButton, throwDefPos, new Vector2(throwSize, throwSize), finalSize);
+        var dropSize = 60f * uScale;
+        var dropDefPos = new Vector2(throwDefPos.X, throwDefPos.Y - dropSize - 12f * uScale);
+        ArrangeChild(_dropButton, dropDefPos, new Vector2(dropSize, dropSize), finalSize);
+
+        var modSize = 56f * uScale;
+        var secDefPos = new Vector2(cmbtDefPos.X - modSize - 12f * uScale, cmbtDefPos.Y + 6f * uScale);
+        ArrangeChild(_secButton, secDefPos, new Vector2(modSize, modSize), finalSize);
+
+        var pullDefPos = new Vector2(cmbtDefPos.X + 4f * uScale, cmbtDefPos.Y - modSize - 12f * uScale);
+        ArrangeChild(_pullButton, pullDefPos, new Vector2(modSize, modSize), finalSize);
+
+        var altDefPos = new Vector2(secDefPos.X, secDefPos.Y - modSize - 12f * uScale);
+        ArrangeChild(_altButton, altDefPos, new Vector2(modSize, modSize), finalSize);
+
+        var examDefPos = new Vector2(altDefPos.X, altDefPos.Y - modSize - 12f * uScale);
+        ArrangeChild(_examButton, examDefPos, new Vector2(modSize, modSize), finalSize);
 
         foreach (var btn in _allButtons)
         {
             if (btn.IsCustom)
             {
-                var defSize = new Vector2(50f * scale, 50f * scale);
-                var defPos = new Vector2(finalSize.X / 2f - 25f, finalSize.Y / 2f - 25f);
+                var defSize = new Vector2(64f * uScale, 64f * uScale);
+                var defPos = new Vector2(finalSize.X / 2f - 32f * uScale, finalSize.Y / 2f - 32f * uScale);
                 ArrangeChild(btn, defPos, defSize, finalSize);
             }
         }
 
-        var topBtnW = 44f * scale;
-        var editBtnW = 48f * scale;
-        var hideBtnW = 48f * scale;
-        var topBtnH = 26f * scale;
-        var topGap = 8f * scale;
-        var topY = 4f * scale;
-        var topTotalW = topBtnW + editBtnW + hideBtnW + topBtnW + topGap * 3f;
+        var escW = 54f * uScale;
+        var editW = 58f * uScale;
+        var hideW = 58f * uScale;
+        var kbW = 46f * uScale;
+        var moreW = 60f * uScale;
+        var topBtnH = 28f * uScale;
+        var topGap = 7f * uScale;
+        var topY = 4f * uScale;
+        var topTotalW = escW + editW + hideW + kbW + moreW + topGap * 4f;
         var topStartX = (finalSize.X - topTotalW) / 2f;
 
-        ArrangeChild(_escButton, new Vector2(topStartX, topY), new Vector2(topBtnW, topBtnH), finalSize);
-        ArrangeChild(_editButton, new Vector2(topStartX + topBtnW + topGap, topY), new Vector2(editBtnW, topBtnH), finalSize);
-        ArrangeChild(_hideButton, new Vector2(topStartX + topBtnW + editBtnW + topGap * 2f, topY), new Vector2(hideBtnW, topBtnH), finalSize);
-        ArrangeChild(_keybButton, new Vector2(topStartX + topBtnW + editBtnW + hideBtnW + topGap * 3f, topY), new Vector2(topBtnW, topBtnH), finalSize);
+        ArrangeChild(_escButton, new Vector2(topStartX, topY), new Vector2(escW, topBtnH), finalSize);
+        ArrangeChild(_editButton, new Vector2(topStartX + escW + topGap, topY), new Vector2(editW, topBtnH), finalSize);
+        ArrangeChild(_hideButton, new Vector2(topStartX + escW + editW + topGap * 2f, topY), new Vector2(hideW, topBtnH), finalSize);
+        ArrangeChild(_keybButton, new Vector2(topStartX + escW + editW + hideW + topGap * 3f, topY), new Vector2(kbW, topBtnH), finalSize);
+        ArrangeChild(_moreButton, new Vector2(topStartX + escW + editW + hideW + kbW + topGap * 4f, topY), new Vector2(moreW, topBtnH), finalSize);
+
+        if (_quickDrawerContainer.Visible)
+        {
+            const int cols = 5;
+            var qW = 68f * uScale;
+            var qH = 29f * uScale;
+            var qGapX = 8f * uScale;
+            var qGapY = 6f * uScale;
+            var qRowW = cols * qW + (cols - 1) * qGapX;
+            var qStartX = (finalSize.X - qRowW) / 2f;
+            var qStartY = topY + topBtnH + 7f * uScale;
+
+            for (int i = 0; i < _quickDrawerButtons.Count; i++)
+            {
+                var row = i / cols;
+                var col = i % cols;
+                var qPos = new Vector2(qStartX + col * (qW + qGapX), qStartY + row * (qH + qGapY));
+                ArrangeChild(_quickDrawerButtons[i], qPos, new Vector2(qW, qH), finalSize);
+            }
+        }
 
         if (_editorBarContainer.Visible)
         {
-            var barW = MathF.Min(finalSize.X - 120f, 750f);
+            var barW = MathF.Min(finalSize.X - 60f, 860f);
             var barH = 50f;
             var barX = (finalSize.X - barW) / 2f;
             var barY = topY + topBtnH + 8f;

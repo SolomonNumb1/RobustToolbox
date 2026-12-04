@@ -114,7 +114,8 @@ internal partial class Clyde
                 WindowId = ev.windowID,
                 Type = ev.type,
                 Button = ev.button,
-                Mods = mods
+                Mods = mods,
+                IsTouchSynthetic = unchecked((uint)ev.which) == uint.MaxValue
             });
         }
 
@@ -126,7 +127,8 @@ internal partial class Clyde
                 X = ev.x,
                 Y = ev.y,
                 XRel = ev.xrel,
-                YRel = ev.yrel
+                YRel = ev.yrel,
+                IsTouchSynthetic = unchecked((uint)ev.which) == uint.MaxValue
             });
         }
 
@@ -228,6 +230,7 @@ internal partial class Clyde
             public float Y;
             public float XRel;
             public float YRel;
+            public bool IsTouchSynthetic;
         }
 
         private sealed class EventMouseButton : EventBase
@@ -236,6 +239,7 @@ internal partial class Clyde
             public ET Type;
             public byte Button;
             public SDL.SDL_Keymod Mods;
+            public bool IsTouchSynthetic;
         }
 
         private sealed class EventText : EventBase

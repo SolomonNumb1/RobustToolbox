@@ -236,44 +236,30 @@ namespace Robust.Client.Input
                 return;
             }
 
-            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsSecondaryActive && args.Key == Key.MouseLeft)
+            var resetExamAfterBind = false;
+            var resetPullAfterBind = false;
+            var resetAltAfterBind = false;
+
+            if (OperatingSystem.IsAndroid() && args.Key == Key.MouseLeft)
             {
-                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
-                if (!isUI)
+                var hitControl = _uiMgr.MouseGetControl(MouseScreenPosition);
+                var isWorld = hitControl == null || hitControl is UserInterface.CustomControls.IViewportControl;
+                var isHudButton = hitControl is PojavActionButton;
+
+                if (MobileControlsOverlay.IsSecondaryActive && !isHudButton)
                 {
                     args = new KeyEventArgs(Key.MouseRight, args.IsRepeat, args.Alt, args.Control, args.Shift, args.System, args.ScanCode, args.RawCode, args.AltGr);
                     MobileControlsOverlay.ResetSecondaryMode();
                 }
-            }
 
-            var resetExamAfterBind = false;
-            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsExamActive && args.Key == Key.MouseLeft)
-            {
-                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
-                if (!isUI)
-                {
+                if (MobileControlsOverlay.IsExamActive && isWorld)
                     resetExamAfterBind = true;
-                }
-            }
 
-            var resetPullAfterBind = false;
-            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsPullActive && args.Key == Key.MouseLeft)
-            {
-                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
-                if (!isUI)
-                {
+                if (MobileControlsOverlay.IsPullActive && isWorld)
                     resetPullAfterBind = true;
-                }
-            }
 
-            var resetAltAfterBind = false;
-            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsAltActive && args.Key == Key.MouseLeft)
-            {
-                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
-                if (!isUI)
-                {
+                if (MobileControlsOverlay.IsAltActive && isWorld)
                     resetAltAfterBind = true;
-                }
             }
 
             _keysPressed[(int)args.Key] = true;

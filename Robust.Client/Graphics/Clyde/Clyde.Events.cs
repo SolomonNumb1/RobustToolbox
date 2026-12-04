@@ -6,6 +6,7 @@ using Robust.Shared.Log;
 #endif
 
 using System.Collections.Generic;
+using System.Numerics;
 using OpenToolkit.Graphics.OpenGL4;
 using Robust.Client.Input;
 using Robust.Shared.Maths;
@@ -43,13 +44,24 @@ namespace Robust.Client.Graphics.Clyde
         {
             switch (ev)
             {
-                case DEventKeyDown(var args):
+                case DEventKeyDown(var args, var isTouchSynthetic):
+                    if (isTouchSynthetic && UserInterface.Mobile.MobileControlsOverlay.IsSdlTouchMouseClaimedByHud)
+                        break;
                     KeyDown?.Invoke(args);
                     break;
-                case DEventKeyUp(var args):
+                case DEventKeyUp(var args, var isTouchSynthetic):
+                    if (isTouchSynthetic && UserInterface.Mobile.MobileControlsOverlay.IsSdlTouchMouseClaimedByHud)
+                        break;
                     KeyUp?.Invoke(args);
                     break;
-                case DEventMouseMove(var args):
+                case DEventMouseMove(var args, var isTouchSynthetic, var windowReg, var newPos):
+                    if (isTouchSynthetic && UserInterface.Mobile.MobileControlsOverlay.IsSdlTouchMouseClaimedByHud)
+                        break;
+                    if (windowReg != null)
+                    {
+                        windowReg.LastMousePos = newPos;
+                        _currentHoveredWindow = windowReg;
+                    }
                     MouseMove?.Invoke(args);
                     break;
                 case DEventMouseEnterLeave(var args):
@@ -93,14 +105,14 @@ namespace Robust.Client.Graphics.Clyde
             }
         }
 
-        private void SendKeyUp(KeyEventArgs ev)
+        private void SendKeyUp(KeyEventArgs ev, bool isTouchSynthetic = false)
         {
-            _eventDispatchQueue.Enqueue(new DEventKeyUp(ev));
+            _eventDispatchQueue.Enqueue(new DEventKeyUp(ev, isTouchSynthetic));
         }
 
-        private void SendKeyDown(KeyEventArgs ev)
+        private void SendKeyDown(KeyEventArgs ev, bool isTouchSynthetic = false)
         {
-            _eventDispatchQueue.Enqueue(new DEventKeyDown(ev));
+            _eventDispatchQueue.Enqueue(new DEventKeyDown(ev, isTouchSynthetic));
         }
 
         private void SendScroll(MouseWheelEventArgs ev)
@@ -151,9 +163,9 @@ namespace Robust.Client.Graphics.Clyde
             _eventDispatchQueue.Enqueue(new DEventTextEditing(ev));
         }
 
-        private void SendMouseMove(MouseMoveEventArgs ev)
+        private void SendMouseMove(MouseMoveEventArgs ev, bool isTouchSynthetic = false, WindowReg? windowReg = null, Vector2 newPos = default)
         {
-            _eventDispatchQueue.Enqueue(new DEventMouseMove(ev));
+            _eventDispatchQueue.Enqueue(new DEventMouseMove(ev, isTouchSynthetic, windowReg, newPos));
         }
 
         private void SendMouseEnterLeave(MouseEnterLeaveEventArgs ev)
@@ -176,9 +188,9 @@ namespace Robust.Client.Graphics.Clyde
 
         private sealed record DEventTouchFinger(TouchFingerEventArgs Args) : DEventBase;
 
-        private sealed record DEventKeyUp(KeyEventArgs Args) : DEventBase;
+        private sealed record DEventKeyUp(KeyEventArgs Args, bool IsTouchSynthetic) : DEventBase;
 
-        private sealed record DEventKeyDown(KeyEventArgs Args) : DEventBase;
+        private sealed record DEventKeyDown(KeyEventArgs Args, bool IsTouchSynthetic) : DEventBase;
 
         private sealed record DEventScroll(MouseWheelEventArgs Args) : DEventBase;
 
@@ -193,7 +205,7 @@ namespace Robust.Client.Graphics.Clyde
         private sealed record DEventText(TextEnteredEventArgs Args) : DEventBase;
         private sealed record DEventTextEditing(TextEditingEventArgs Args) : DEventBase;
 
-        private sealed record DEventMouseMove(MouseMoveEventArgs Args) : DEventBase;
+        private sealed record DEventMouseMove(MouseMoveEventArgs Args, bool IsTouchSynthetic, WindowReg? Reg, Vector2 NewPos) : DEventBase;
         private sealed record DEventMouseEnterLeave(MouseEnterLeaveEventArgs Args) : DEventBase;
         private sealed record DEventInputModeChanged : DEventBase;
     }

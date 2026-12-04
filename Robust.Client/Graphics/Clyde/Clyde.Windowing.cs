@@ -85,6 +85,28 @@ namespace Robust.Client.Graphics.Clyde
             }
         }
 
+        public void SetSyntheticMousePosition(ScreenCoordinates coords)
+        {
+            WindowReg? window = null;
+            foreach (var w in _windows)
+            {
+                if (w.Id == coords.Window)
+                {
+                    window = w;
+                    break;
+                }
+            }
+
+            window ??= _currentHoveredWindow ?? _mainWindow;
+            if (window == null)
+                return;
+
+            var prev = window.LastMousePos;
+            window.LastMousePos = coords.Position;
+            _currentHoveredWindow = window;
+            MouseMove?.Invoke(new MouseMoveEventArgs(coords.Position - prev, new ScreenCoordinates(coords.Position, window.Id)));
+        }
+
         public uint? GetX11WindowId()
         {
             return _windowing?.WindowGetX11Id(_mainWindow!) ?? null;

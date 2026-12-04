@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using Robust.Client.Graphics;
 using Robust.Client.Input;
@@ -14,9 +13,10 @@ public sealed partial class VirtualThumbstick : Control
 {
     [Dependency] private readonly IInputManager _inputManager = default!;
 
-    public float Radius { get; set; } = 75f;
-    public float KnobRadius { get; set; } = 32f;
-    public float Deadzone { get; set; } = 10f;
+    public float Radius { get; set; } = 64f;
+    public float KnobRadius { get; set; } = 28f;
+    public float Deadzone { get; set; } = 9f;
+    public bool FloatingMode { get; set; } = true;
 
     public Vector2 DefaultPosition { get; set; }
     public Vector2? CustomPosition { get; set; }
@@ -27,9 +27,15 @@ public sealed partial class VirtualThumbstick : Control
     public bool IsPressed => _isPressed;
 
     private bool _isPressed;
+    private Vector2 _activeOriginOffset = Vector2.Zero;
     private Vector2 _knobOffset = Vector2.Zero;
     private Vector2? _dragTouchOffset;
-    private readonly HashSet<Keyboard.Key> _activeKeys = new();
+    private long? _activeFingerId;
+
+    private bool _wDown;
+    private bool _sDown;
+    private bool _aDown;
+    private bool _dDown;
 
     public VirtualThumbstick()
     {
@@ -38,17 +44,24 @@ public sealed partial class VirtualThumbstick : Control
         SetSize = new Vector2(Radius * 2f + 20f, Radius * 2f + 20f);
     }
 
-    private long? _activeFingerId;
-
-    public void OnTouchDown(long fingerId, Vector2 localPos)
+    public void OnTouchDown(long fingerId, Vector2 localPos, bool anchorAtTouch = false)
     {
         if (IsEditMode)
             return;
 
         _activeFingerId = fingerId;
         _isPressed = true;
-        var offset = localPos - (Size / 2f);
-        UpdateStickOffset(offset);
+
+        if (FloatingMode && anchorAtTouch)
+        {
+            _activeOriginOffset = ClampOriginOffset(localPos - (Size / 2f));
+            _knobOffset = Vector2.Zero;
+            UpdateMovementKeys(Vector2.Zero, 0f);
+            return;
+        }
+
+        _activeOriginOffset = Vector2.Zero;
+        UpdateStickFromLocalPos(localPos);
     }
 
     public void OnTouchMove(long fingerId, Vector2 localPos)
@@ -56,8 +69,7 @@ public sealed partial class VirtualThumbstick : Control
         if (IsEditMode || !_isPressed || _activeFingerId != fingerId)
             return;
 
-        var offset = localPos - (Size / 2f);
-        UpdateStickOffset(offset);
+        UpdateStickFromLocalPos(localPos);
     }
 
     public void OnTouchUp(long fingerId)
@@ -70,22 +82,22 @@ public sealed partial class VirtualThumbstick : Control
 
     public void ReleaseStick()
     {
-        if (!_isPressed)
-            return;
-
+        var wasPressed = _isPressed;
         _activeFingerId = null;
         _isPressed = false;
+        _activeOriginOffset = Vector2.Zero;
         _knobOffset = Vector2.Zero;
         if (UserInterfaceManager.ControlFocused == this)
             UserInterfaceManager.ControlFocused = null;
-        ReleaseAllKeys();
+        if (wasPressed)
+            ReleaseAllKeys();
     }
 
     protected internal override bool HasPoint(Vector2 point)
     {
         var center = Size / 2f;
         var distSq = (point - center).LengthSquared();
-        var touchRadius = Radius + 25f;
+        var touchRadius = Radius + 22f;
         return distSq <= touchRadius * touchRadius;
     }
 
@@ -120,8 +132,8 @@ public sealed partial class VirtualThumbstick : Control
         }
 
         _isPressed = true;
-        var offset = args.RelativePosition - (Size / 2f);
-        UpdateStickOffset(offset);
+        _activeOriginOffset = Vector2.Zero;
+        UpdateStickFromLocalPos(args.RelativePosition);
         args.Handle();
     }
 
@@ -144,8 +156,7 @@ public sealed partial class VirtualThumbstick : Control
         if (_activeFingerId != null || !_isPressed || IsEditMode)
             return;
 
-        var offset = args.RelativePosition - (Size / 2f);
-        UpdateStickOffset(offset);
+        UpdateStickFromLocalPos(args.RelativePosition);
     }
 
     protected internal override void KeyBindUp(GUIBoundKeyEventArgs args)
@@ -182,6 +193,41 @@ public sealed partial class VirtualThumbstick : Control
         args.Handle();
     }
 
+    private Vector2 ClampOriginOffset(Vector2 desiredOffset)
+    {
+        if (Parent == null)
+            return desiredOffset;
+
+        var parentSize = Parent.Size;
+        var baseCenter = GlobalPosition + Size / 2f;
+        var margin = Radius * 0.55f;
+        var minX = margin - baseCenter.X;
+        var maxX = MathF.Max(minX, parentSize.X * 0.45f - baseCenter.X);
+        var minY = parentSize.Y * 0.25f - baseCenter.Y;
+        var maxY = MathF.Max(minY, parentSize.Y - margin - baseCenter.Y);
+        return new Vector2(Math.Clamp(desiredOffset.X, minX, maxX), Math.Clamp(desiredOffset.Y, minY, maxY));
+    }
+
+    private void UpdateStickFromLocalPos(Vector2 localPos)
+    {
+        var origin = (Size / 2f) + _activeOriginOffset;
+        var rawOffset = localPos - origin;
+        var dist = rawOffset.Length();
+
+        // Elastic follow keeps quick direction reversals crisp when floating stick is enabled.
+        if (FloatingMode && dist > Radius && dist > 0.0001f)
+        {
+            var dir = rawOffset / dist;
+            var desiredOrigin = _activeOriginOffset + dir * (dist - Radius);
+            _activeOriginOffset = ClampOriginOffset(desiredOrigin);
+            origin = (Size / 2f) + _activeOriginOffset;
+            rawOffset = localPos - origin;
+            dist = rawOffset.Length();
+        }
+
+        UpdateStickOffset(rawOffset);
+    }
+
     private void UpdateStickOffset(Vector2 rawOffset)
     {
         var dist = rawOffset.Length();
@@ -205,50 +251,41 @@ public sealed partial class VirtualThumbstick : Control
 
     private void UpdateMovementKeys(Vector2 dir, float dist)
     {
-        var newKeys = new HashSet<Keyboard.Key>();
-
+        bool w = false, s = false, a = false, d = false;
         if (dist >= Deadzone)
         {
             const float threshold = 0.35f;
+            if (dir.Y < -threshold) w = true;
+            else if (dir.Y > threshold) s = true;
 
-            if (dir.Y < -threshold)
-                newKeys.Add(Keyboard.Key.W);
-            else if (dir.Y > threshold)
-                newKeys.Add(Keyboard.Key.S);
-
-            if (dir.X > threshold)
-                newKeys.Add(Keyboard.Key.D);
-            else if (dir.X < -threshold)
-                newKeys.Add(Keyboard.Key.A);
+            if (dir.X > threshold) d = true;
+            else if (dir.X < -threshold) a = true;
         }
 
-        foreach (var key in _activeKeys)
-        {
-            if (!newKeys.Contains(key))
-            {
-                _inputManager.KeyUp(new KeyEventArgs(key, false, false, false, false, false, 0));
-            }
-        }
+        SyncKey(Keyboard.Key.W, ref _wDown, w);
+        SyncKey(Keyboard.Key.S, ref _sDown, s);
+        SyncKey(Keyboard.Key.A, ref _aDown, a);
+        SyncKey(Keyboard.Key.D, ref _dDown, d);
+    }
 
-        foreach (var key in newKeys)
-        {
-            if (!_activeKeys.Contains(key))
-            {
-                _inputManager.KeyDown(new KeyEventArgs(key, false, false, false, false, false, 0));
-            }
-        }
+    private void SyncKey(Keyboard.Key key, ref bool currentState, bool targetState)
+    {
+        if (currentState == targetState)
+            return;
 
-        _activeKeys.Clear();
-        _activeKeys.UnionWith(newKeys);
+        currentState = targetState;
+        if (targetState)
+            _inputManager.KeyDown(new KeyEventArgs(key, false, false, false, false, false, 0));
+        else
+            _inputManager.KeyUp(new KeyEventArgs(key, false, false, false, false, false, 0));
     }
 
     private void ReleaseAllKeys()
     {
-        foreach (var key in _activeKeys)
-        {
-            _inputManager.KeyUp(new KeyEventArgs(key, false, false, false, false, false, 0));
-        }
-        _activeKeys.Clear();
+        SyncKey(Keyboard.Key.W, ref _wDown, false);
+        SyncKey(Keyboard.Key.S, ref _sDown, false);
+        SyncKey(Keyboard.Key.A, ref _aDown, false);
+        SyncKey(Keyboard.Key.D, ref _dDown, false);
     }
 
     protected internal override void Draw(DrawingHandleScreen handle)
@@ -257,64 +294,52 @@ public sealed partial class VirtualThumbstick : Control
 
         var s = UIScale;
         var pixelSize = (Vector2)PixelSize;
-        var center = pixelSize / 2f;
+        var center = (pixelSize / 2f) + (_activeOriginOffset * s);
         var radius = Radius * s;
         var knobRadius = KnobRadius * s;
         var knobOffset = _knobOffset * s;
 
-        handle.DrawCircle(center, radius, new Color(15, 15, 15, 150), true);
-        var baseBorder = IsEditMode ? new Color(255, 215, 0, 240) : new Color(240, 240, 240, 200);
+        var baseBg = new Color(14f / 255f, 18f / 255f, 26f / 255f, _isPressed ? 0.56f : 0.38f);
+        var baseBorder = IsEditMode
+            ? new Color(1f, 0.84f, 0.2f, 0.92f)
+            : (_isPressed
+                ? new Color(0.32f, 0.84f, 1f, 0.78f)
+                : new Color(0.85f, 0.90f, 0.98f, 0.34f));
+
+        handle.DrawCircle(center, radius, baseBg, true);
         handle.DrawCircle(center, radius, baseBorder, false);
+        handle.DrawCircle(center, Deadzone * s, new Color(1f, 1f, 1f, _isPressed ? 0.22f : 0.12f), false);
 
-        handle.DrawCircle(center, radius * 0.55f, new Color(255, 255, 255, 25), false);
+        var ringDotR = radius - 9f * s;
+        var activeColor = new Color(0.32f, 0.88f, 1f, 0.95f);
+        var inactiveColor = new Color(0.88f, 0.92f, 0.98f, _isPressed ? 0.42f : 0.24f);
 
-        var wActive = _activeKeys.Contains(Keyboard.Key.W);
-        var sActive = _activeKeys.Contains(Keyboard.Key.S);
-        var aActive = _activeKeys.Contains(Keyboard.Key.A);
-        var dActive = _activeKeys.Contains(Keyboard.Key.D);
-
-        var activeColor = new Color(255, 225, 60, 255);
-        var inactiveColor = new Color(255, 255, 255, 140);
-
-        var dotRadius = radius - 10f * s;
-        handle.DrawCircle(center + new Vector2(0, -dotRadius), (wActive ? 6.5f : 4f) * s, wActive ? activeColor : inactiveColor, true);
-        handle.DrawCircle(center + new Vector2(0, dotRadius), (sActive ? 6.5f : 4f) * s, sActive ? activeColor : inactiveColor, true);
-        handle.DrawCircle(center + new Vector2(-dotRadius, 0), (aActive ? 6.5f : 4f) * s, aActive ? activeColor : inactiveColor, true);
-        handle.DrawCircle(center + new Vector2(dotRadius, 0), (dActive ? 6.5f : 4f) * s, dActive ? activeColor : inactiveColor, true);
-
-        var diagOffset = dotRadius * 0.7071f;
-        var wdActive = wActive && dActive;
-        var waActive = wActive && aActive;
-        var sdActive = sActive && dActive;
-        var saActive = sActive && aActive;
-
-        handle.DrawCircle(center + new Vector2(diagOffset, -diagOffset), (wdActive ? 6.5f : 3f) * s, wdActive ? activeColor : inactiveColor, true);
-        handle.DrawCircle(center + new Vector2(-diagOffset, -diagOffset), (waActive ? 6.5f : 3f) * s, waActive ? activeColor : inactiveColor, true);
-        handle.DrawCircle(center + new Vector2(diagOffset, diagOffset), (sdActive ? 6.5f : 3f) * s, sdActive ? activeColor : inactiveColor, true);
-        handle.DrawCircle(center + new Vector2(-diagOffset, diagOffset), (saActive ? 6.5f : 3f) * s, saActive ? activeColor : inactiveColor, true);
-
-        handle.DrawCircle(center, 5f * s, new Color(255, 255, 255, 90), true);
+        handle.DrawCircle(center + new Vector2(0, -ringDotR), (_wDown ? 4.8f : 2.6f) * s, _wDown ? activeColor : inactiveColor, true);
+        handle.DrawCircle(center + new Vector2(0, ringDotR), (_sDown ? 4.8f : 2.6f) * s, _sDown ? activeColor : inactiveColor, true);
+        handle.DrawCircle(center + new Vector2(-ringDotR, 0), (_aDown ? 4.8f : 2.6f) * s, _aDown ? activeColor : inactiveColor, true);
+        handle.DrawCircle(center + new Vector2(ringDotR, 0), (_dDown ? 4.8f : 2.6f) * s, _dDown ? activeColor : inactiveColor, true);
 
         if (_isPressed && knobOffset.LengthSquared() > 9f * s * s)
         {
-            handle.DrawLine(center, center + knobOffset, new Color(255, 255, 255, 140));
+            handle.DrawLine(center, center + knobOffset, new Color(0.38f, 0.88f, 1f, 0.52f));
         }
 
         var knobCenter = center + knobOffset;
         var knobBg = _isPressed
-            ? new Color(255, 255, 255, 235)
-            : new Color(210, 210, 210, 185);
-
-        var knobBorder = Color.White;
+            ? new Color(0.18f, 0.28f, 0.38f, 0.84f)
+            : new Color(26f / 255f, 34f / 255f, 48f / 255f, 0.70f);
+        var knobBorder = _isPressed
+            ? new Color(0.45f, 0.92f, 1f, 0.95f)
+            : new Color(0.88f, 0.92f, 0.98f, 0.52f);
 
         handle.DrawCircle(knobCenter, knobRadius, knobBg, true);
         handle.DrawCircle(knobCenter, knobRadius, knobBorder, false);
-        handle.DrawCircle(knobCenter, 6f * s, new Color(30, 30, 30, 220), true);
+        handle.DrawCircle(knobCenter, 4.5f * s, _isPressed ? activeColor : new Color(0.92f, 0.95f, 1f, 0.60f), true);
 
         if (IsEditMode)
         {
             var box = UIBox2.FromDimensions(Vector2.Zero, pixelSize);
-            handle.DrawRect(box, new Color(255, 215, 0, 150), false);
+            handle.DrawRect(box, new Color(1f, 0.84f, 0.2f, 0.55f), false);
         }
     }
 }

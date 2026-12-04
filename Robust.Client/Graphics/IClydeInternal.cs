@@ -50,6 +50,8 @@ namespace Robust.Client.Graphics
         /// </summary>
         ScreenCoordinates MouseScreenPosition { get; }
 
+        void SetSyntheticMousePosition(ScreenCoordinates coords);
+
         IClydeDebugInfo DebugInfo { get; }
 
         IClydeDebugStats DebugStats { get; }

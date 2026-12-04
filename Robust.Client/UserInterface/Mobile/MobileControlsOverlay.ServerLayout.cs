@@ -26,7 +26,8 @@ public sealed partial class MobileControlsOverlay
         "edit",
         "hide",
         "esc",
-        "keyb"
+        "keyb",
+        "more"
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()

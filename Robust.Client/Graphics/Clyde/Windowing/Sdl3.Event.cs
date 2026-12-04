@@ -40,7 +40,7 @@ internal partial class Clyde
             {
                 if (ev is EventMouseMotion motion)
                 {
-                    if (pendingMotion != null && pendingMotion.WindowId != motion.WindowId)
+                    if (pendingMotion != null && (pendingMotion.WindowId != motion.WindowId || pendingMotion.IsTouchSynthetic != motion.IsTouchSynthetic))
                     {
                         FlushPendingMotion();
                     }
@@ -208,7 +208,7 @@ internal partial class Clyde
             var button = ConvertSdl3Button(ev.Button);
 
             var key = Mouse.MouseButtonToKey(button);
-            EmitKeyEvent(key, ev.Type, false, ev.Mods, 0, 0);
+            EmitKeyEvent(key, ev.Type, false, ev.Mods, 0, 0, ev.IsTouchSynthetic);
         }
 
         private void ProcessEventTouchFinger(EventTouchFinger ev)
@@ -245,11 +245,17 @@ internal partial class Clyde
 
             var newPos = new Vector2(ev.X, ev.Y) * windowReg.PixelRatio;
             var delta = customDelta ?? new Vector2(ev.XRel, ev.YRel);
-            windowReg.LastMousePos = newPos;
+            if (!ev.IsTouchSynthetic)
+            {
+                windowReg.LastMousePos = newPos;
+                _clyde._currentHoveredWindow = windowReg;
+            }
 
-            _clyde._currentHoveredWindow = windowReg;
-
-            _clyde.SendMouseMove(new MouseMoveEventArgs(delta, new ScreenCoordinates(newPos, windowReg.Id)));
+            _clyde.SendMouseMove(
+                new MouseMoveEventArgs(delta, new ScreenCoordinates(newPos, windowReg.Id)),
+                ev.IsTouchSynthetic,
+                windowReg,
+                newPos);
         }
 
         private void ProcessEventText(EventText ev)
@@ -301,7 +307,7 @@ internal partial class Clyde
             EmitKeyEvent(ConvertSdl3Scancode(ev.Scancode), ev.Type, ev.Repeat, ev.Mods, ev.Scancode, ev.Raw);
         }
 
-        private void EmitKeyEvent(Key key, ET type, bool repeat, SDL.SDL_Keymod mods, SDL.SDL_Scancode scancode, ushort rawCode)
+        private void EmitKeyEvent(Key key, ET type, bool repeat, SDL.SDL_Keymod mods, SDL.SDL_Scancode scancode, ushort rawCode, bool isTouchSynthetic = false)
         {
             var shift = (mods & SDL_Keymod.SDL_KMOD_SHIFT) != 0;
             var alt = (mods & SDL_Keymod.SDL_KMOD_ALT) != 0;
@@ -321,11 +327,11 @@ internal partial class Clyde
             {
                 case ET.SDL_EVENT_KEY_UP:
                 case ET.SDL_EVENT_MOUSE_BUTTON_UP:
-                    _clyde.SendKeyUp(ev);
+                    _clyde.SendKeyUp(ev, isTouchSynthetic);
                     break;
                 case ET.SDL_EVENT_KEY_DOWN:
                 case ET.SDL_EVENT_MOUSE_BUTTON_DOWN:
-                    _clyde.SendKeyDown(ev);
+                    _clyde.SendKeyDown(ev, isTouchSynthetic);
                     break;
             }
         }
