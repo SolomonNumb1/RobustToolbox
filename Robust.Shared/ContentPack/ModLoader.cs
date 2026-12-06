@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -43,14 +43,38 @@ namespace Robust.Shared.ContentPack
             remove => _extraModuleLoads.Remove(value);
         }
 
+        private sealed class EngineContentLoadContext(string name, AssemblyLoadContext engineContext)
+            : AssemblyLoadContext(name)
+        {
+            protected override Assembly? Load(AssemblyName assemblyName)
+            {
+                try
+                {
+                    return engineContext.LoadFromAssemblyName(assemblyName);
+                }
+                catch (FileNotFoundException)
+                {
+                    return null;
+                }
+            }
+        }
+
         public ModLoader()
         {
             var id = Interlocked.Increment(ref _modLoaderId);
-            _loadContext = new AssemblyLoadContext($"ModLoader-{id}");
+            var engineContext = GetLoadContextForEngine();
+            _loadContext = engineContext == AssemblyLoadContext.Default
+                ? new AssemblyLoadContext($"ModLoader-{id}")
+                : new EngineContentLoadContext($"ModLoader-{id}", engineContext);
 
             _loadContext.Resolving += ResolvingAssembly;
 
             AssemblyLoadContext.Default.Resolving += DefaultOnResolving;
+        }
+
+        private static AssemblyLoadContext GetLoadContextForEngine()
+        {
+            return AssemblyLoadContext.GetLoadContext(typeof(ModLoader).Assembly) ?? AssemblyLoadContext.Default;
         }
 
         public void SetUseLoadContext(bool useLoadContext)
@@ -373,7 +397,7 @@ namespace Robust.Shared.ContentPack
                         //
                         try
                         {
-                            var defaultAssembly = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(name.Name!));
+                            var defaultAssembly = GetLoadContextForEngine().LoadFromAssemblyName(name);
                             Sawmill.Verbose($"Found assembly through default ALC (early): {defaultAssembly}");
                             return defaultAssembly;
                         }

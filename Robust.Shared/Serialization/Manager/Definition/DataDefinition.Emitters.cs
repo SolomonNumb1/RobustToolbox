@@ -162,7 +162,7 @@ namespace Robust.Shared.Serialization.Manager.Definition
                 targetParam,
                 mappingDataParam,
                 hookCtxParam,
-                contextParam).Compile();
+                contextParam).Compile(preferInterpretation: OperatingSystem.IsAndroid());
         }
 
         private SerializeDelegateSignature EmitSerializeDelegate(SerializationManager manager)
@@ -307,7 +307,7 @@ namespace Robust.Shared.Serialization.Manager.Definition
                     expressions),
                 objParam,
                 contextParam,
-                alwaysWriteParam).Compile();
+                alwaysWriteParam).Compile(preferInterpretation: OperatingSystem.IsAndroid());
         }
 
         private CopyDelegateSignature EmitCopyDelegate(SerializationManager manager)
@@ -408,7 +408,7 @@ namespace Robust.Shared.Serialization.Manager.Definition
                 sourceParam,
                 targetParam,
                 hookCtxParam,
-                contextParam).Compile();
+                contextParam).Compile(preferInterpretation: OperatingSystem.IsAndroid());
         }
 
         private ValidateFieldDelegate EmitFieldValidationDelegate(SerializationManager manager, int i)
@@ -472,7 +472,7 @@ namespace Robust.Shared.Serialization.Manager.Definition
             return Expression.Lambda<ValidateFieldDelegate>(
                 @switch,
                 nodeParam,
-                contextParam).Compile();
+                contextParam).Compile(preferInterpretation: OperatingSystem.IsAndroid());
         }
 
         private Expression AssignIfNotDefaultExpression(int i, Expression obj, Expression value)

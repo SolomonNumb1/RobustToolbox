@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using JetBrains.Annotations;
 using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Mobile;
 using Robust.Shared.Collections;
 using Robust.Shared.Console;
 using Robust.Shared.ContentPack;
@@ -222,11 +223,54 @@ namespace Robust.Client.Input
                 return;
             }
 
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsSecondaryActive && args.Key == Key.MouseLeft)
+            {
+                // The game viewport is itself a UI control. Only actual widgets
+                // (inventory, chat, touch buttons, popups) should keep a left click.
+                var target = _uiMgr.MouseGetControl(MouseScreenPosition);
+                if (target == null || target is Robust.Client.UserInterface.CustomControls.IViewportControl)
+                {
+                    args = new KeyEventArgs(Key.MouseRight, args.IsRepeat, args.Alt, args.Control, args.Shift, args.System, args.ScanCode);
+                    MobileControlsOverlay.ResetSecondaryMode();
+                }
+            }
+
+            // Subscribers must see the converted key, not a premature left click.
             FirstChanceOnKeyEvent?.Invoke(args, args.IsRepeat ? KeyEventType.Repeat : KeyEventType.Down);
 
             if (args.Handled)
             {
                 return;
+            }
+
+            var resetExamAfterBind = false;
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsExamActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    resetExamAfterBind = true;
+                }
+            }
+
+            var resetPullAfterBind = false;
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsPullActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    resetPullAfterBind = true;
+                }
+            }
+
+            var resetAltAfterBind = false;
+            if (OperatingSystem.IsAndroid() && MobileControlsOverlay.IsAltActive && args.Key == Key.MouseLeft)
+            {
+                var isUI = _uiMgr.MouseGetControl(MouseScreenPosition) != null;
+                if (!isUI)
+                {
+                    resetAltAfterBind = true;
+                }
             }
 
             _keysPressed[(int) args.Key] = true;
@@ -261,9 +305,13 @@ namespace Robust.Client.Input
                     }
                     else if (PackedIsSubPattern(matchedCombo, binding.PackedKeyCombo))
                     {
-                        if (hasAllowSubCombs)
+                        // UI clicks (UIClick / UIRightClick) must NEVER be suppressed by gameplay world combos
+                        // (such as TryPullObject = Ctrl+Click, ExamineEntity = Shift+Click, AltActivate = Alt+Click).
+                        // Otherwise, holding or toggling a modifier key completely freezes UI interaction.
+                        if (hasAllowSubCombs || binding.Function == EngineKeyFunctions.UIClick || binding.Function == EngineKeyFunctions.UIRightClick)
                         {
                             bindsDown.Add(binding);
+                            hasCanFocus |= binding.CanFocus;
                         }
                         else
                         {
@@ -295,6 +343,13 @@ namespace Robust.Client.Input
                     break;
                 }
             }
+
+            if (resetExamAfterBind)
+                MobileControlsOverlay.ResetExamMode();
+            if (resetPullAfterBind)
+                MobileControlsOverlay.ResetPullMode();
+            if (resetAltAfterBind)
+                MobileControlsOverlay.ResetAltMode();
         }
 
         private bool RaiseRawKeyInput(KeyEventArgs args, IRawInputControl rawInput, RawKeyAction action)
@@ -319,6 +374,11 @@ namespace Robust.Client.Input
             if (args.Key == Key.Unknown)
             {
                 return;
+            }
+
+            if (OperatingSystem.IsAndroid() && args.Key == Key.MouseLeft && _keysPressed[(int)Key.MouseRight] && !_keysPressed[(int)Key.MouseLeft])
+            {
+                args = new KeyEventArgs(Key.MouseRight, args.IsRepeat, args.Alt, args.Control, args.Shift, args.System, args.ScanCode);
             }
 
             FirstChanceOnKeyEvent?.Invoke(args, KeyEventType.Up);
