@@ -84,35 +84,42 @@ namespace Robust.Shared.Serialization.TypeSerializers.Implementations
 
                 Component comp;
                 var tuple = (inst: this, type: registration.Type, serialization: serializationManager, hookCtx, context);
-                if (CacheComponents)
+                try
                 {
-                    comp = _cache.GetOrAdd(
-                        componentMapping,
-                        static (componentMapping, tuple) => ReadComponent(
-                            tuple.inst,
+                    if (CacheComponents)
+                    {
+                        comp = _cache.GetOrAdd(
                             componentMapping,
-                            tuple.type,
-                            tuple.serialization,
-                            tuple.hookCtx,
-                            tuple.context
-                        ),
-                        tuple
-                    );
-                }
-                else
-                {
-                    comp = ReadComponent(
-                        this,
-                        componentMapping,
-                        registration.Type,
-                        serializationManager,
-                        hookCtx,
-                        context
-                    );
-                }
+                            static (componentMapping, tuple) => ReadComponent(
+                                tuple.inst,
+                                componentMapping,
+                                tuple.type,
+                                tuple.serialization,
+                                tuple.hookCtx,
+                                tuple.context
+                            ),
+                            tuple
+                        );
+                    }
+                    else
+                    {
+                        comp = ReadComponent(
+                            this,
+                            componentMapping,
+                            registration.Type,
+                            serializationManager,
+                            hookCtx,
+                            context
+                        );
+                    }
 
-                // The full YAML mapping is already retained by PrototypeManager.
-                components[compType] = new ComponentRegistryEntry(comp);
+                    // The full YAML mapping is already retained by PrototypeManager.
+                    components[compType] = new ComponentRegistryEntry(comp);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"Failed to deserialize component '{compType}' in prototype: {ex.Message}");
+                }
             }
 
             return components;
@@ -292,6 +299,11 @@ namespace Robust.Shared.Serialization.TypeSerializers.Implementations
             SerializationHookContext hookCtx,
             ISerializationContext? context)
         {
+            if (type.Name == "IconSmoothComponent")
+            {
+                AdaptIconSmoothMapping(mapping);
+            }
+
             var comp = (Component) inst._dynamicTypeFactoryInternal.CreateInstanceUnchecked(type, inject: false);
 #pragma warning disable CS0618 // Type or member is obsolete
             comp = comp.Instantiate();
@@ -299,6 +311,25 @@ namespace Robust.Shared.Serialization.TypeSerializers.Implementations
             comp.ReadComp(ref comp, mapping, serializationManager, hookCtx, context);
             SerializationManager.TryRunAfterHook(comp, hookCtx);
             return comp;
+        }
+
+        private static void AdaptIconSmoothMapping(MappingDataNode mapping)
+        {
+            if (!mapping.Has("states") && mapping.TryGet("base", out var baseNode))
+            {
+                var cornerNode = new MappingDataNode();
+                cornerNode.Tag = "!type:CornerSpriteSmoothing";
+                cornerNode.Add("base", baseNode);
+                if (mapping.TryGet("key", out var keyNode))
+                {
+                    var maskSeq = new SequenceDataNode();
+                    maskSeq.Add(keyNode);
+                    cornerNode.Add("mask", maskSeq);
+                }
+                var statesSeq = new SequenceDataNode();
+                statesSeq.Add(cornerNode);
+                mapping.Add("states", statesSeq);
+            }
         }
 
         void IPostInjectInit.PostInject()

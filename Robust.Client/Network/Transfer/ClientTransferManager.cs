@@ -15,7 +15,10 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
 {
     private readonly IClientNetManager _netManager;
     private readonly IConfigurationManager _cfg;
+    private readonly ITaskManager _taskManager;
     private BaseTransferImpl? _transferImpl;
+    private volatile bool _clientInitDone;
+    private bool _clientHandshakeDispatched;
 
     public event Action? ClientHandshakeComplete;
 
@@ -27,6 +30,7 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
         : base(logManager, NetMessageAccept.Client, taskManager)
     {
         _netManager = netManager;
+        _taskManager = taskManager;
         _cfg = cfg;
     }
 
@@ -49,8 +53,21 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
         _netManager.Disconnect += OnNetDisconnect;
     }
 
+    public bool IsClientHandshakePending => _transferImpl is ClientTransferImplWebSocket && !_clientHandshakeDispatched;
+
+    public bool PollClientHandshakeComplete()
+    {
+        if (!_clientInitDone || _clientHandshakeDispatched)
+            return false;
+
+        TryDispatchClientHandshakeComplete();
+        return true;
+    }
+
     private void OnNetDisconnect(object? sender, NetDisconnectedArgs e)
     {
+        _clientInitDone = false;
+        _clientHandshakeDispatched = false;
         _transferImpl?.Dispose();
         _transferImpl = null;
     }
@@ -72,9 +89,38 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
             impl = new TransferImplLidgren(Sawmill, message.MsgChannel, this, _netManager);
         }
 
+        _clientInitDone = false;
+        _clientHandshakeDispatched = false;
         _transferImpl = impl;
-        await _transferImpl.ClientInit(default);
 
+        try
+        {
+            var initTask = _transferImpl.ClientInit(default);
+            if (initTask.IsCompleted)
+            {
+                await initTask;
+                _clientInitDone = true;
+                TryDispatchClientHandshakeComplete();
+                return;
+            }
+
+            await initTask.ConfigureAwait(false);
+            _clientInitDone = true;
+            _taskManager.RunOnMainThread(TryDispatchClientHandshakeComplete);
+        }
+        catch (Exception e)
+        {
+            Sawmill.Error($"Error initializing transfer channel: {e}");
+            message.MsgChannel.Disconnect("Transfer initialization failed");
+        }
+    }
+
+    private void TryDispatchClientHandshakeComplete()
+    {
+        if (!_clientInitDone || _clientHandshakeDispatched)
+            return;
+
+        _clientHandshakeDispatched = true;
         ClientHandshakeComplete?.Invoke();
     }
 
