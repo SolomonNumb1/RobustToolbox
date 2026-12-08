@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Text;
@@ -95,9 +96,7 @@ namespace Robust.Client.Graphics.Clyde
 
         public ClydeHandle LoadShader(ParsedShader shader, string? name = null, Dictionary<string,string>? defines = null)
         {
-            var (vertBody, fragBody) = GetShaderCode(shader);
-
-            var program = _compileProgram(vertBody, fragBody, BaseShaderAttribLocations, name, defines: defines);
+            var program = CompileParsedShader(shader, name, defines);
 
             if (_hasGLUniformBuffers)
             {
@@ -119,12 +118,10 @@ namespace Robust.Client.Graphics.Clyde
         {
             var loaded = _loadedShaders[handle];
 
-            var (vertBody, fragBody) = GetShaderCode(newShader);
-
-            GLShaderProgram? program = null;
+            GLShaderProgram program;
             try
             {
-                program = _compileProgram(vertBody, fragBody, BaseShaderAttribLocations, loaded.Name);
+                program = CompileParsedShader(newShader, loaded.Name);
             }
             catch (ShaderCompilationException e)
             {
@@ -298,6 +295,135 @@ namespace Robust.Client.Graphics.Clyde
             }
         }
 
+        private GLShaderProgram CompileParsedShader(
+            ParsedShader shader,
+            string? name,
+            Dictionary<string, string>? defines = null)
+        {
+            var (vertBody, fragBody) = GetShaderCode(shader);
+            var program = _compileProgram(vertBody, fragBody, BaseShaderAttribLocations, name, defines: defines);
+            if (!_isGLES)
+                return program;
+
+            try
+            {
+                InitializeGlesUniforms(program, shader);
+                return program;
+            }
+            catch
+            {
+                program.Delete();
+                throw;
+            }
+        }
+
+        private void InitializeGlesUniforms(GLShaderProgram program, ParsedShader shader)
+        {
+            var previousProgram = _currentProgram;
+            try
+            {
+                foreach (var uniform in shader.Uniforms.Values)
+                {
+                    if (uniform.DefaultValue is not { } value || !program.HasUniform(uniform.Name))
+                        continue;
+
+                    program.Use();
+                    SetGlesUniformDefault(program, uniform, value.Trim());
+                }
+            }
+            finally
+            {
+                if (_currentProgram != previousProgram)
+                {
+                    if (previousProgram != null)
+                        previousProgram.Use();
+                    else
+                    {
+                        GL.UseProgram(0);
+                        CheckGlError();
+                        _currentProgram = null;
+                    }
+                }
+            }
+        }
+
+        private static void SetGlesUniformDefault(GLShaderProgram program, ShaderUniformDefinition uniform, string value)
+        {
+            var name = uniform.Name;
+            var type = uniform.Type.Type;
+            if (!uniform.Type.IsArray)
+            {
+                switch (type)
+                {
+                    case ShaderDataType.Bool when bool.TryParse(value, out var boolean):
+                        program.SetUniform(name, boolean ? 1 : 0);
+                        return;
+                    case ShaderDataType.Int when int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer):
+                        program.SetUniform(name, integer);
+                        return;
+                    case ShaderDataType.Float when TryParseGlesFloat(value, out var single):
+                        program.SetUniform(name, single);
+                        return;
+                    case ShaderDataType.Vec2:
+                    case ShaderDataType.Vec3:
+                    case ShaderDataType.Vec4:
+                        var dimensions = type == ShaderDataType.Vec2 ? 2 : type == ShaderDataType.Vec3 ? 3 : 4;
+                        Span<float> components = stackalloc float[4];
+                        if (!TryParseGlesVector(value, type.GetNativeType(), components[..dimensions]))
+                            break;
+
+                        if (dimensions == 2)
+                            program.SetUniform(name, new Vector2(components[0], components[1]));
+                        else if (dimensions == 3)
+                            program.SetUniform(name, new Vector3(components[0], components[1], components[2]));
+                        else
+                            program.SetUniform(name, new Vector4(components[0], components[1], components[2], components[3]));
+                        return;
+                }
+            }
+
+            throw new ShaderCompilationException($"Unsupported OpenGL ES default for uniform '{name}': {value}");
+        }
+
+        private static bool TryParseGlesFloat(ReadOnlySpan<char> value, out float parsed)
+        {
+            value = value.Trim();
+            if (!value.IsEmpty && value[^1] is 'f' or 'F')
+                value = value[..^1];
+            return float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) && float.IsFinite(parsed);
+        }
+
+        private static bool TryParseGlesVector(string value, string constructor, Span<float> components)
+        {
+            var openParenthesis = value.IndexOf('(');
+            if (openParenthesis < 0 || !value.EndsWith(')') ||
+                !value.AsSpan(0, openParenthesis).Trim().SequenceEqual(constructor))
+                return false;
+
+            var arguments = value.AsSpan(openParenthesis + 1, value.Length - openParenthesis - 2);
+            if (TryParseGlesFloat(arguments, out var broadcast))
+            {
+                components.Fill(broadcast);
+                return true;
+            }
+
+            for (var i = 0; i < components.Length; i++)
+            {
+                var separator = arguments.IndexOf(',');
+                var last = i == components.Length - 1;
+                if ((separator < 0) != last)
+                    return false;
+
+                if (!TryParseGlesFloat(last ? arguments : arguments[..separator], out components[i]))
+                    return false;
+
+                if (!last)
+                    arguments = arguments[(separator + 1)..];
+            }
+
+            return true;
+        }
+
         private (string vertBody, string fragBody) GetShaderCode(ParsedShader shader)
         {
             var headerUniforms = new StringBuilder();
@@ -310,7 +436,7 @@ namespace Robust.Client.Graphics.Clyde
 
             foreach (var uniform in shader.Uniforms.Values)
             {
-                if (uniform.DefaultValue != null)
+                if (!_isGLES && uniform.DefaultValue != null)
                 {
                     headerUniforms.AppendFormat("uniform {0} {1} = {2};\n", uniform.Type.GetNativeType(), uniform.Name,
                         uniform.DefaultValue);
