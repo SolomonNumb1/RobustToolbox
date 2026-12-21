@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -75,7 +75,7 @@ namespace Robust.Shared.ContentPack
         }
 
         /// <inheritdoc />
-        public void MountContentPack(string pack, ResPath? prefix = null)
+        public void MountContentPack(string pack, ResPath? prefix = null, Func<string, bool>? filter = null)
         {
             prefix = SanitizePrefix(prefix);
 
@@ -91,15 +91,15 @@ namespace Robust.Shared.ContentPack
 
             //create new PackLoader
 
-            var loader = new PackLoader(packInfo, Sawmill);
+            var loader = new PackLoader(packInfo, Sawmill, filter);
             AddRoot(prefix.Value, loader);
         }
 
-        public void MountContentPack(Stream zipStream, ResPath? prefix = null)
+        public void MountContentPack(Stream zipStream, ResPath? prefix = null, Func<string, bool>? filter = null)
         {
             prefix = SanitizePrefix(prefix);
 
-            var loader = new PackLoader(zipStream, Sawmill);
+            var loader = new PackLoader(zipStream, Sawmill, filter);
             AddRoot(prefix.Value, loader);
         }
 
@@ -200,8 +200,9 @@ namespace Robust.Shared.ContentPack
                 return false;
             }
 
-            foreach (var (prefix, root) in _contentRoots)
+            for (var i = _contentRoots.Length - 1; i >= 0; i--)
             {
+                var (prefix, root) = _contentRoots[i];
                 if (!path.Value.TryRelativeTo(prefix, out var relative))
                 {
                     continue;
@@ -327,8 +328,9 @@ namespace Robust.Shared.ContentPack
 
             var alreadyReturnedFiles = new HashSet<ResPath>();
 
-            foreach (var (prefix, root) in _contentRoots)
+            for (var i = _contentRoots.Length - 1; i >= 0; i--)
             {
+                var (prefix, root) = _contentRoots[i];
                 if (!path.Value.TryRelativeTo(prefix, out var relative))
                 {
                     continue;

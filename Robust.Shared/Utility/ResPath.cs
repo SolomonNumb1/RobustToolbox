@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Text;
@@ -21,14 +21,9 @@ public readonly struct ResPath : IEquatable<ResPath>
     ///     The separator for the file system of the system we are compiling to.
     ///     Backslash on Windows, forward slash on sane systems.
     /// </summary>
-#if WINDOWS
-    public const char SystemSeparator = '\\';
+    public static char SystemSeparator => System.IO.Path.DirectorySeparatorChar;
 
-    public const string SystemSeparatorStr = @"\";
-#else
-    public const char SystemSeparator = '/';
-    public const string SystemSeparatorStr = "/";
-#endif
+    public static string SystemSeparatorStr => System.IO.Path.DirectorySeparatorChar.ToString();
 
     /// <summary>
     /// Normalized separator character. Chosen because <c>/</c> is illegal path
@@ -506,10 +501,11 @@ public readonly struct ResPath : IEquatable<ResPath>
     /// <summary>
     ///     Converts a system path into a resource path.
     /// </summary>
-    public static ResPath FromRelativeSystemPath(string path, char newSeparator = SystemSeparator)
+    public static ResPath FromRelativeSystemPath(string path, char? newSeparator = null)
     {
+        var sep = newSeparator ?? SystemSeparator;
         // ReSharper disable once RedundantArgumentDefaultValue
-        return new ResPath(path.Replace(newSeparator, '/'));
+        return new ResPath(path.Replace(sep, '/'));
     }
 
     #endregion

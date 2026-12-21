@@ -646,6 +646,13 @@ namespace Robust.Client.UserInterface.Controls
             args.Handle();
         }
 
+        public void ScrollByDelta(float deltaY)
+        {
+            _scrollBar.Value -= deltaY;
+            _scrollBar.ValueTarget = _scrollBar.Value;
+            _isAtBottom = _scrollBar.IsAtEnd;
+        }
+
         [Pure]
         private int _getScrollSpeed()
         {

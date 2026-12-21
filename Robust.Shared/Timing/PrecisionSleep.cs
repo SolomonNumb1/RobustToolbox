@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 using TerraFX.Interop.Windows;
@@ -24,7 +24,7 @@ internal abstract class PrecisionSleep : IDisposable
         if (OperatingSystem.IsWindows() && Environment.OSVersion.Version.Build >= 17134)
             return new PrecisionSleepWindowsHighResolution();
 
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid())
             return new PrecisionSleepLinuxNanosleep();
 
         return new PrecisionSleepUniversal();
@@ -141,7 +141,7 @@ internal sealed unsafe class PrecisionSleepLinuxNanosleep : PrecisionSleep
 #pragma warning disable CS0649 // Field is never assigned to, and will always have its default value
     // ReSharper disable IdentifierTypo
     // ReSharper disable InconsistentNaming
-    [DllImport("libc.so.6", SetLastError=true)]
+    [DllImport("libc", SetLastError=true)]
     private static extern int nanosleep(timespec* req, timespec* rem);
 
     private struct timespec

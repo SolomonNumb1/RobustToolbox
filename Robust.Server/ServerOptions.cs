@@ -1,3 +1,5 @@
+using System;
+using System.Reflection;
 using Robust.Shared;
 using Robust.Shared.Utility;
 
@@ -5,6 +7,11 @@ namespace Robust.Server
 {
     public sealed class ServerOptions
     {
+        public Assembly[]? BundledContentAssemblies { get; init; }
+        public Action? OnReady { get; init; }
+        public Action<Action<string>>? OnCommandExecutorReady { get; init; }
+        public Robust.Server.ServerStatus.IMagicAczProvider? MagicAczProvider { get; init; }
+
         /// <summary>
         ///     Whether content sandboxing will be enabled & enforced.
         /// </summary>

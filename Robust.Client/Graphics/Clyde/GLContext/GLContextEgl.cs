@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -28,7 +28,7 @@ namespace Robust.Client.Graphics.Clyde
             private void* _eglContext;
             private void* _eglConfig;
 
-            public override bool HasBrokenWindowSrgb => Clyde._isGLES && OperatingSystem.IsWindows();
+            public override bool HasBrokenWindowSrgb => Clyde._isGLES && (OperatingSystem.IsWindows() || OperatingSystem.IsAndroid());
 
             public GLContextEgl(Clyde clyde) : base(clyde)
             {

@@ -54,6 +54,7 @@ namespace Robust.Client.Graphics.Clyde
         }
 
         public ScreenCoordinates MouseScreenPosition => default;
+        public void SetSyntheticMousePosition(ScreenCoordinates coords) { }
         public IClydeDebugInfo DebugInfo { get; } = new DummyDebugInfo();
         public IClydeDebugStats DebugStats { get; } = new DummyDebugStats();
 
@@ -64,6 +65,7 @@ namespace Robust.Client.Graphics.Clyde
         public event Action<KeyEventArgs>? KeyUp { add { } remove { } }
         public event Action<KeyEventArgs>? KeyDown { add { } remove { } }
         public event Action<MouseWheelEventArgs>? MouseWheel { add { } remove { } }
+        public event Action<TouchFingerEventArgs>? TouchFinger { add { } remove { } }
         public event Action<WindowRequestClosedEventArgs>? CloseWindow { add { } remove { } }
         public event Action<WindowDestroyedEventArgs>? DestroyWindow { add { } remove { } }
 

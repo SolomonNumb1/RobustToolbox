@@ -4,12 +4,15 @@ preset raw;
 
 #include "/Shaders/Internal/fov_shared.swsl"
 
-const highp float g_MinVariance = 0.0;
 uniform highp vec4 occludeColor;
 
 void fragment()
 {
     highp float ourDist = length(worldSpaceDiff);
+    if (ourDist < 0.0001)
+    {
+        discard;
+    }
 
     highp float occlDist = occludeDepth(worldSpaceDiff, TEXTURE, 0.75).r;
 

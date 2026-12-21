@@ -461,6 +461,10 @@ namespace Robust.Client.Graphics.Clyde
                         _entityManager.EventBus.RaiseLocalEvent(sprite.Owner, ref args, false);
                     }
                 }
+                catch (Exception ex)
+                {
+                    _clydeSawmill.Error($"Exception during BeforePostShaderRenderEvent: {ex}");
+                }
                 finally
                 {
                     _postShaderEventEntries.Clear();

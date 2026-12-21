@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace Robust.Client.Console
 {
@@ -23,6 +23,9 @@ namespace Robust.Client.Console
 
         public bool CanCommand(string cmdName)
         {
+            if (cmdName is "takescreenshot" or "showmobilewidget" or "openmobilecontrols")
+                return true;
+
             return _implementation?.CanCommand(cmdName) ?? true;
         }
 

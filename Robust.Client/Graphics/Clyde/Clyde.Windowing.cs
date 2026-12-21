@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
@@ -50,6 +50,7 @@ namespace Robust.Client.Graphics.Clyde
         public event Action<KeyEventArgs>? KeyUp;
         public event Action<KeyEventArgs>? KeyDown;
         public event Action<MouseWheelEventArgs>? MouseWheel;
+        public event Action<TouchFingerEventArgs>? TouchFinger;
         public event Action<WindowRequestClosedEventArgs>? CloseWindow;
         public event Action<WindowDestroyedEventArgs>? DestroyWindow;
         public event Action<WindowContentScaleEventArgs>? OnWindowScaleChanged;
@@ -82,6 +83,28 @@ namespace Robust.Client.Graphics.Clyde
 
                 return new ScreenCoordinates(window.LastMousePos, window.Id);
             }
+        }
+
+        public void SetSyntheticMousePosition(ScreenCoordinates coords)
+        {
+            WindowReg? window = null;
+            foreach (var w in _windows)
+            {
+                if (w.Id == coords.Window)
+                {
+                    window = w;
+                    break;
+                }
+            }
+
+            window ??= _currentHoveredWindow ?? _mainWindow;
+            if (window == null)
+                return;
+
+            var prev = window.LastMousePos;
+            window.LastMousePos = coords.Position;
+            _currentHoveredWindow = window;
+            MouseMove?.Invoke(new MouseMoveEventArgs(coords.Position - prev, new ScreenCoordinates(coords.Position, window.Id)));
         }
 
         public uint? GetX11WindowId()

@@ -37,6 +37,7 @@ namespace Robust.Shared.IoC
         // Temporary: cache of whether IHasDependencies is safe to use on a type.
         // False for any types on which the source gen has failed to run.
         private static readonly Dictionary<Type, bool> IsHasDependenciesSafe = new();
+        private static readonly Dictionary<Type, FieldInfo[]> DependencyFieldsCache = new();
 
         /// <summary>
         /// Dictionary that maps the types passed to <see cref="Resolve{T}()"/> to their implementation.
@@ -521,7 +522,11 @@ namespace Robust.Shared.IoC
                     }
                     catch (TargetInvocationException e)
                     {
-                        throw new ImplementationConstructorException(value, e.InnerException);
+                        System.Console.Error.WriteLine($"[MonoPort] Constructor failed for {value.FullName}: {e.InnerException}");
+                    }
+                    catch (Exception e)
+                    {
+                        System.Console.Error.WriteLine($"[MonoPort] Failed to instantiate {value.FullName}: {e}");
                     }
                 }
 
@@ -570,12 +575,26 @@ namespace Robust.Shared.IoC
                 // Graph built, go over ones that need injection.
                 foreach (var implementation in injectList)
                 {
-                    InjectDependenciesReflection(implementation);
+                    try
+                    {
+                        InjectDependenciesReflection(implementation);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Console.Error.WriteLine($"[MonoPort] Fatal injection error in {implementation.GetType().FullName}: {ex}");
+                    }
                 }
 
                 foreach (var injectedItem in injectList.OfType<IPostInjectInit>())
                 {
-                    injectedItem.PostInject();
+                    try
+                    {
+                        injectedItem.PostInject();
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Console.Error.WriteLine($"[MonoPort] PostInject error in {injectedItem.GetType().FullName}: {ex}");
+                    }
                 }
             }
         }
@@ -650,21 +669,61 @@ namespace Robust.Shared.IoC
 
         private void InjectDependenciesReflection(object obj)
         {
-            if (CalculateHasDependenciesSafe(obj.GetType()))
+            // На Android/iOS НЕ используем IHasDependencies.Inject, т.к. его JIT-компиляция
+            // падает с TypeLoadException (type kind 17) при малейшем несовпадении struct/class!
+            if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS() && CalculateHasDependenciesSafe(obj.GetType()))
             {
                 InjectImmediateHasDependencies(obj);
                 return;
             }
 
             var type = obj.GetType();
-            foreach (var field in type.GetAllFields())
+            FieldInfo[]? dependencyFields;
+            lock (DependencyFieldsCache)
             {
-                if (!Attribute.IsDefined(field, typeof(DependencyAttribute)))
+                if (!DependencyFieldsCache.TryGetValue(type, out dependencyFields))
                 {
-                    continue;
-                }
+                    var list = new List<FieldInfo>();
+                    for (var checkType = type; checkType != null; checkType = checkType.BaseType)
+                    {
+                        FieldInfo[] fields;
+                        try
+                        {
+                            fields = checkType.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Console.Error.WriteLine($"[MonoPort] GetFields failed on {checkType.FullName}: {ex.Message}");
+                            continue;
+                        }
 
-                field.SetValue(obj, ResolveForInjection(type, field.FieldType, _services));
+                        foreach (var field in fields)
+                        {
+                            try
+                            {
+                                if (Attribute.IsDefined(field, typeof(DependencyAttribute)))
+                                    list.Add(field);
+                            }
+                            catch { }
+                        }
+                    }
+
+                    dependencyFields = list.ToArray();
+                    DependencyFieldsCache[type] = dependencyFields;
+                }
+            }
+
+            foreach (var field in dependencyFields)
+            {
+                try
+                {
+                    var val = ResolveForInjection(type, field.FieldType, _services);
+                    field.SetValue(obj, val);
+                }
+                catch (Exception ex)
+                {
+                    System.Console.Error.WriteLine($"[MonoPort] Field inject failed: {type.FullName}.{field.Name} (FieldType: {field.FieldType}): {ex.Message}");
+                }
             }
         }
 
@@ -703,6 +762,38 @@ namespace Robust.Shared.IoC
             {
                 _injectorCache.Add(type, default);
                 return default;
+            }
+
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+            {
+                var servicesList = new List<object>();
+                foreach (var field in fields)
+                {
+                    if (!TryResolveType(field.FieldType, out var service))
+                    {
+                        if (field.FieldType == typeof(IDependencyCollection))
+                        {
+                            service = this;
+                        }
+                        else
+                        {
+                            throw new UnregisteredDependencyException(type, field.FieldType, field.Name);
+                        }
+                    }
+                    servicesList.Add(service);
+                }
+
+                var @delegateObj = (InjectorDelegate)((target, svcs) =>
+                {
+                    for (int j = 0; j < fields.Count; j++)
+                    {
+                        fields[j].SetValue(target, svcs[j]);
+                    }
+                });
+
+                cached = new CachedInjector(@delegateObj, false, servicesList.ToArray());
+                _injectorCache.Add(type, cached);
+                return cached;
             }
 
             var dynamicMethod = new DynamicMethod($"_injector<>{type}", null, InjectorParameters, type, true);
@@ -801,6 +892,9 @@ namespace Robust.Shared.IoC
 
         private static bool CalculateHasDependenciesSafe(Type type)
         {
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+                return false;
+
             bool safe;
 
             lock (IsHasDependenciesSafe)
