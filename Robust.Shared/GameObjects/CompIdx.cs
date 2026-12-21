@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
@@ -15,15 +16,19 @@ public readonly struct CompIdx : IEquatable<CompIdx>
     internal readonly bool Dense;
     internal readonly int DenseIndex;
 
-    internal static CompIdx Index<T>() => Store<T>.Index;
+    internal static CompIdx Index<T>() => OperatingSystem.IsAndroid()
+        ? new CompIdx(GetAndroidIndex(typeof(T)))
+        : Store<T>.Index;
 
     internal static int ArrayIndex<T>() => Index<T>().Value;
 
     internal static CompIdx GetIndex(Type type)
     {
-        return (CompIdx)typeof(Store<>)
-            .MakeGenericType(type)
-            .GetField(nameof(Store<int>.Index), BindingFlags.Static | BindingFlags.Public)!
+        if (OperatingSystem.IsAndroid())
+            return new CompIdx(GetAndroidIndex(type));
+
+        var storage = typeof(Store<>).MakeGenericType(type);
+        return (CompIdx)storage.GetField(nameof(Store<int>.Index), BindingFlags.Static | BindingFlags.Public)!
             .GetValue(null)!;
     }
 
@@ -46,7 +51,7 @@ public readonly struct CompIdx : IEquatable<CompIdx>
 
     internal static bool GetDense<T>()
     {
-        return Store<T>.Index.Dense;
+        return !OperatingSystem.IsAndroid() && Store<T>.Index.Dense;
     }
 
     internal static void SetDense<T>(bool dense, int index)
@@ -55,19 +60,39 @@ public readonly struct CompIdx : IEquatable<CompIdx>
     }
 
     private static int _CompIdxMaster = -1;
+    private static readonly ConcurrentDictionary<Type, int> _androidIndices = new();
+    private static readonly object _androidIndexLock = new();
+
+    private static int GetAndroidIndex(Type type)
+    {
+        if (_androidIndices.TryGetValue(type, out var index))
+            return index;
+
+        lock (_androidIndexLock)
+        {
+            if (!_androidIndices.TryGetValue(type, out index))
+            {
+                index = Interlocked.Increment(ref _CompIdxMaster);
+                _androidIndices[type] = index;
+            }
+
+            return index;
+        }
+    }
 
     static CompIdx()
     {
         // MetaData, Transform and Physics take the first indices just so we guarantee they start first.
-        _ = Store<MetaDataComponent>.Index;
-        _ = Store<TransformComponent>.Index;
-        _ = Store<PhysicsComponent>.Index;
+        _ = Index<MetaDataComponent>();
+        _ = Index<TransformComponent>();
+        _ = Index<PhysicsComponent>();
     }
 
     private static class Store<T>
     {
         // ReSharper disable once StaticMemberInGenericType
-        public static CompIdx Index = new(Interlocked.Increment(ref _CompIdxMaster));
+        public static readonly int TypeIndex = Interlocked.Increment(ref _CompIdxMaster);
+        public static CompIdx Index = new(TypeIndex);
     }
 
     internal CompIdx(int value)

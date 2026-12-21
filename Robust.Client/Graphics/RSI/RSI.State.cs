@@ -95,17 +95,28 @@ namespace Robust.Client.Graphics
 
             public Texture GetFrame(RsiDirection rsiDirection, int frame)
             {
-                return Icons[(int) rsiDirection][frame];
+                return GetAtlasFrame(rsiDirection, frame);
             }
 
             internal AtlasTexture GetAtlasFrame(RsiDirection rsiDirection, int frame)
             {
-                return Icons[(int) rsiDirection][frame];
+                var dirIndex = (int) rsiDirection;
+                if ((uint) dirIndex >= (uint) Icons.Length)
+                    dirIndex = 0;
+                var frames = Icons[dirIndex];
+                if (frames.Length == 0)
+                    return default!;
+                if ((uint) frame >= (uint) frames.Length)
+                    frame = 0;
+                return frames[frame];
             }
 
             public Texture[] GetFrames(RsiDirection rsiDirection)
             {
-                return Icons[(int) rsiDirection];
+                var dirIndex = (int) rsiDirection;
+                if ((uint) dirIndex >= (uint) Icons.Length)
+                    dirIndex = 0;
+                return Icons[dirIndex];
             }
 
             /// <summary>

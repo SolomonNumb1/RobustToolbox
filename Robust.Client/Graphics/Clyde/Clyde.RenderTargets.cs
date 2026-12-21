@@ -43,13 +43,10 @@ namespace Robust.Client.Graphics.Clyde
 
         public IRenderTexture CreateLightRenderTarget(Vector2i size, string? name = null, bool depthStencil = true)
         {
-            var lightMapColorFormat = _hasGLFloatFramebuffers
-                ? RTCF.R11FG11FB10F
-                : RTCF.Rgba8;
             var lightMapSampleParameters = new TextureSampleParameters { Filter = true };
 
             return CreateRenderTarget(size,
-                new RenderTargetFormatParameters(lightMapColorFormat, hasDepthStencil: depthStencil),
+                new RenderTargetFormatParameters(_lightMapColorFormat, hasDepthStencil: depthStencil),
                 lightMapSampleParameters,
                 name: name);
         }
@@ -89,13 +86,16 @@ namespace Robust.Client.Graphics.Clyde
             var (width, height) = size;
 
             ClydeTexture textureObject;
+            GLHandle colorTexture;
+            var colorFormat = format.ColorFormat;
             GLHandle depthStencilBuffer = default;
 
             var estPixSize = 0L;
 
             // Color attachment.
             {
-                var texture = new GLHandle(GL.GenTexture());
+                colorTexture = new GLHandle(GL.GenTexture());
+                var texture = colorTexture;
                 CheckGlError();
 
                 GL.BindTexture(TextureTarget.Texture2D, texture.Handle);
@@ -103,7 +103,6 @@ namespace Robust.Client.Graphics.Clyde
 
                 ApplySampleParameters(sampleParameters);
 
-                var colorFormat = format.ColorFormat;
                 if ((!_hasGLSrgb) && (colorFormat == RTCF.Rgba8Srgb))
                 {
                     // If SRGB is not supported, switch formats.
@@ -111,17 +110,28 @@ namespace Robust.Client.Graphics.Clyde
                     // Note that a check is performed on the *original* format.
                     colorFormat = RTCF.Rgba8;
                 }
-                // This isn't good
                 if (!_hasGLFloatFramebuffers)
                 {
                     switch (colorFormat)
                     {
                         case RTCF.R32F:
                         case RTCF.RG32F:
-                        case RTCF.R11FG11FB10F:
-                        case RTCF.Rgba16F:
                             _sawmillOgl.Warning("The framebuffer {0} [{1}] is trying to be floating-point when that's not supported. Forcing Rgba8.", name == null ? "[unnamed]" : name, size);
                             colorFormat = RTCF.Rgba8;
+                            break;
+                        case RTCF.R11FG11FB10F:
+                            if (_lightMapColorFormat != RTCF.R11FG11FB10F)
+                            {
+                                _sawmillOgl.Warning("The framebuffer {0} [{1}] is trying to use R11FG11FB10F when that's not supported. Using {2}.", name == null ? "[unnamed]" : name, size, _lightMapColorFormat);
+                                colorFormat = _lightMapColorFormat;
+                            }
+                            break;
+                        case RTCF.Rgba16F:
+                            if (!_hasGLHalfFloatFramebuffers)
+                            {
+                                _sawmillOgl.Warning("The framebuffer {0} [{1}] is trying to be half-float when that's not supported. Forcing Rgba8.", name == null ? "[unnamed]" : name, size);
+                                colorFormat = RTCF.Rgba8;
+                            }
                             break;
                     }
                 }
@@ -202,6 +212,29 @@ namespace Robust.Client.Graphics.Clyde
             // This should always pass but OpenGL makes it easy to check for once so let's.
             var status = GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
             CheckGlError();
+            if (status != FramebufferErrorCode.FramebufferComplete)
+            {
+                _sawmillOgl.Error($"Framebuffer {name ?? "[unnamed]"} [{size}] format {colorFormat} incomplete: {status}");
+                if (colorFormat != RTCF.Rgba8 && !_isGLES2)
+                {
+                    GL.BindTexture(TextureTarget.Texture2D, colorTexture.Handle);
+                    GL.TexImage2D(TextureTarget.Texture2D, 0, PIF.Rgba8, width, height, 0, PF.Rgba, PT.UnsignedByte, IntPtr.Zero);
+                    if (!_isGLES)
+                    {
+                        GL.FramebufferTexture(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
+                            colorTexture.Handle, 0);
+                    }
+                    else
+                    {
+                        GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
+                            TextureTarget.Texture2D, colorTexture.Handle, 0);
+                    }
+                    colorFormat = RTCF.Rgba8;
+                    status = GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+                    CheckGlError();
+                    _sawmillOgl.Warning($"Framebuffer {name ?? "[unnamed]"} fallback Rgba8 status: {status}");
+                }
+            }
             DebugTools.Assert(status == FramebufferErrorCode.FramebufferComplete,
                 $"new framebuffer has bad status {status}");
 

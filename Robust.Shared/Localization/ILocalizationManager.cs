@@ -132,6 +132,18 @@ namespace Robust.Shared.Localization
         void SetFallbackCulture(params CultureInfo[] culture);
 
         /// <summary>
+        ///     Backwards compatibility shim for older forks compiled with typo SetFallbackCluture.
+        /// </summary>
+        [Obsolete("Use SetFallbackCulture instead")]
+        void SetFallbackCluture(params CultureInfo[] culture) => SetFallbackCulture(culture);
+
+        /// <summary>
+        ///     Backwards compatibility shim for older forks compiled with single CultureInfo.
+        /// </summary>
+        [Obsolete("Use SetFallbackCulture instead")]
+        void SetFallbackCluture(CultureInfo culture) => SetFallbackCulture(culture);
+
+        /// <summary>
         ///     Immediately reload ALL localizations from resources.
         /// </summary>
         void ReloadLocalizations();

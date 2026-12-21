@@ -331,6 +331,12 @@ namespace Robust.Server
                 return true;
             }
 
+            if (Options.BundledContentAssemblies is { } assemblies && _modLoader is BaseModLoader baseLoader)
+            {
+                foreach (var assembly in assemblies)
+                    baseLoader.RegisterAlreadyLoadedAssembly(assembly);
+            }
+
             foreach (var loadedModule in _modLoader.LoadedModules)
             {
                 _config.LoadCVarsFromAssembly(loadedModule);
@@ -413,6 +419,11 @@ namespace Robust.Server
             _stringSerializer.LockStrings();
 
             _modLoader.BroadcastRunLevel(ModRunLevel.PostInit);
+
+            if (options.MagicAczProvider != null)
+            {
+                _statusHost.SetMagicAczProvider(options.MagicAczProvider);
+            }
 
             _statusHost.Start();
             _hubManager.Start();

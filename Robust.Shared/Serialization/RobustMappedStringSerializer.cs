@@ -482,7 +482,14 @@ namespace Robust.Shared.Serialization
             {
                 return null;
             }
-            return PathHelpers.ExecutableRelativeFile($"strings-{hashStr}");
+            try
+            {
+                return PathHelpers.ExecutableRelativeFile($"strings-{hashStr}");
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -490,14 +497,24 @@ namespace Robust.Shared.Serialization
         /// </summary>
         private void WriteStringCache(Stream stream)
         {
-            var hashStr = Convert.ToBase64String(MappedStringsHash);
-            hashStr = ConvertToBase64Url(hashStr);
+            try
+            {
+                var hashStr = Convert.ToBase64String(MappedStringsHash);
+                hashStr = ConvertToBase64Url(hashStr);
 
-            var fileName = CacheForHash(hashStr)!;
-            using var file = File.OpenWrite(fileName);
-            stream.CopyTo(file);
+                var fileName = CacheForHash(hashStr);
+                if (fileName == null)
+                    return;
 
-            LogSzr.Debug($"Wrote string cache {hashStr}.");
+                using var file = File.OpenWrite(fileName);
+                stream.CopyTo(file);
+
+                LogSzr.Debug($"Wrote string cache {hashStr}.");
+            }
+            catch (Exception ex)
+            {
+                LogSzr.Warning($"Failed to write string cache: {ex.Message}");
+            }
         }
 
         /// <summary>

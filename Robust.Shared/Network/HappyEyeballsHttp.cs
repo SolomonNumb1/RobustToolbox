@@ -128,19 +128,67 @@ internal static class HappyEyeballsHttp
         if (IPAddress.TryParse(endPoint.Host, out var ip))
             return [ip];
 
+        if (OperatingSystem.IsAndroid())
+        {
+            var addresses = await Dns.GetHostAddressesAsync(endPoint.Host, cancel)
+                .WaitAsync(TimeSpan.FromSeconds(4), cancel)
+                .ConfigureAwait(false);
+            return ExpandNat64Addresses(addresses);
+        }
+
         var entry = await Dns.GetHostEntryAsync(endPoint.Host, cancel).ConfigureAwait(false);
         return entry.AddressList;
     }
 
+    private static IPAddress[] ExpandNat64Addresses(IPAddress[] addresses)
+    {
+        var list = new List<IPAddress>(addresses.Length);
+        var hasNat64 = false;
+        foreach (var addr in addresses)
+        {
+            if (addr.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                var bytes = addr.GetAddressBytes();
+                if (bytes.Length == 16 &&
+                    bytes[0] == 0x00 && bytes[1] == 0x64 && bytes[2] == 0xff && bytes[3] == 0x9b &&
+                    bytes[4] == 0x00 && bytes[5] == 0x00 && bytes[6] == 0x00 && bytes[7] == 0x00 &&
+                    bytes[8] == 0x00 && bytes[9] == 0x00 && bytes[10] == 0x00 && bytes[11] == 0x00)
+                {
+                    hasNat64 = true;
+                    var ipv4 = new IPAddress(new ReadOnlySpan<byte>(bytes, 12, 4));
+                    if (!list.Contains(ipv4))
+                        list.Add(ipv4);
+                }
+            }
+
+            if (!list.Contains(addr))
+                list.Add(addr);
+        }
+
+        // Keep native/extracted IPv4 ahead of NAT64 fallback on Android.
+        if (hasNat64 && list.Any(a => a.AddressFamily == AddressFamily.InterNetwork))
+            return list.Where(a => a.AddressFamily == AddressFamily.InterNetwork).ToArray();
+
+        return list.ToArray();
+    }
+
     private static IPAddress[] SortInterleaved(IPAddress[] addresses)
     {
-        // Interleave returned addresses so that they are IPv6 -> IPv4 -> IPv6 -> IPv4.
-        // Assuming we have multiple addresses of the same type that is.
-        // As described in the RFC.
-
         var ipv6 = addresses.Where(x => x.AddressFamily == AddressFamily.InterNetworkV6).ToArray();
         var ipv4 = addresses.Where(x => x.AddressFamily == AddressFamily.InterNetwork).ToArray();
 
+        if (OperatingSystem.IsAndroid() && ipv4.Length > 0)
+        {
+            // Android mobile/VPN/emulator networks often have broken IPv6/TLS paths; prefer IPv4 first.
+            var ordered = new IPAddress[ipv4.Length + ipv6.Length];
+            ipv4.CopyTo(ordered, 0);
+            ipv6.CopyTo(ordered, ipv4.Length);
+            return ordered;
+        }
+
+        // Interleave returned addresses so that they are IPv6 -> IPv4 -> IPv6 -> IPv4.
+        // Assuming we have multiple addresses of the same type that is.
+        // As described in the RFC.
         var commonLength = Math.Min(ipv6.Length, ipv4.Length);
 
         var result = new IPAddress[addresses.Length];

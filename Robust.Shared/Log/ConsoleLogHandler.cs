@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -111,6 +111,21 @@ namespace Robust.Shared.Log
                 if (message.Exception != null)
                 {
                     _line.AppendLine(message.Exception.ToString());
+                }
+
+                if (OperatingSystem.IsAndroid())
+                {
+                    try
+                    {
+                        var logPath = "/data/data/io.spacestation14.android/files/game.log";
+                        var fi = new System.IO.FileInfo(logPath);
+                        if (fi.Exists && fi.Length > 512 * 1024)
+                        {
+                            System.IO.File.Delete(logPath);
+                        }
+                        System.IO.File.AppendAllText(logPath, _line.ToString());
+                    }
+                    catch { }
                 }
 
                 if (System.Console.OutputEncoding.CodePage == WindowsConsole.NativeMethods.CodePageUtf8)

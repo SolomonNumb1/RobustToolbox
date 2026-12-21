@@ -77,4 +77,4 @@ public interface ICancellableEvent
 
 public readonly record struct EntitySessionEventArgs(ICommonSession SenderSession);
 
-internal readonly record struct EntitySessionMessage<T>(EntitySessionEventArgs EventArgs, T Message);
+internal sealed record EntitySessionMessage<T>(EntitySessionEventArgs EventArgs, T Message);

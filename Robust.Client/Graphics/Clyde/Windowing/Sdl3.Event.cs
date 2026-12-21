@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Numerics;
 using Robust.Client.Input;
 using Robust.Shared.Map;
 using SDL3;
 using Key = Robust.Client.Input.Keyboard.Key;
+using Button = Robust.Client.Input.Mouse.Button;
 using ET = SDL3.SDL.SDL_EventType;
 using SDL_Keymod = SDL3.SDL.SDL_Keymod;
 
@@ -15,8 +16,45 @@ internal partial class Clyde
     {
         public void ProcessEvents(bool single = false)
         {
+            EventMouseMotion? pendingMotion = null;
+            Vector2 accumulatedDelta = Vector2.Zero;
+
+            void FlushPendingMotion()
+            {
+                if (pendingMotion != null)
+                {
+                    try
+                    {
+                        ProcessEventMouseMotion(pendingMotion, accumulatedDelta);
+                    }
+                    catch (Exception e)
+                    {
+                        _sawmill.Error($"Caught exception in windowing event (EventMouseMotion):\n{e}");
+                    }
+                    pendingMotion = null;
+                    accumulatedDelta = Vector2.Zero;
+                }
+            }
+
             while (_eventReader.TryRead(out var ev))
             {
+                if (ev is EventMouseMotion motion)
+                {
+                    if (pendingMotion != null && (pendingMotion.WindowId != motion.WindowId || pendingMotion.IsTouchSynthetic != motion.IsTouchSynthetic))
+                    {
+                        FlushPendingMotion();
+                    }
+
+                    pendingMotion = motion;
+                    accumulatedDelta += new Vector2(motion.XRel, motion.YRel);
+                    if (!single)
+                        continue;
+                }
+                else
+                {
+                    FlushPendingMotion();
+                }
+
                 try
                 {
                     ProcessEvent(ev);
@@ -29,6 +67,8 @@ internal partial class Clyde
                 if (single)
                     break;
             }
+
+            FlushPendingMotion();
         }
 
         // Block waiting on the windowing -> game thread channel.
@@ -69,6 +109,9 @@ internal partial class Clyde
                 case EventMouseButton ev:
                     ProcessEventMouseButton(ev);
                     break;
+                case EventTouchFinger ev:
+                    ProcessEventTouchFinger(ev);
+                    break;
                 case EventWheel ev:
                     ProcessEventWheel(ev);
                     break;
@@ -95,7 +138,8 @@ internal partial class Clyde
         private void ProcessEventQuit()
         {
             // Interpret quit as closing of the main window.
-            var window = _clyde._mainWindow!;
+            if (_clyde._mainWindow is not { } window)
+                return;
             _clyde.SendCloseWindow(window, new WindowRequestClosedEventArgs(window.Handle));
         }
 
@@ -162,23 +206,56 @@ internal partial class Clyde
                 return;
 
             var button = ConvertSdl3Button(ev.Button);
+
             var key = Mouse.MouseButtonToKey(button);
-            EmitKeyEvent(key, ev.Type, false, ev.Mods, 0, 0);
+            EmitKeyEvent(key, ev.Type, false, ev.Mods, 0, 0, ev.IsTouchSynthetic);
         }
 
-        private void ProcessEventMouseMotion(EventMouseMotion ev)
+        private void ProcessEventTouchFinger(EventTouchFinger ev)
+        {
+            var windowReg = FindWindow(ev.WindowId) ?? _clyde._mainWindow;
+            if (windowReg == null)
+                return;
+
+            var fb = windowReg.FramebufferSize;
+            if (fb.X <= 0 || fb.Y <= 0)
+                fb = windowReg.WindowSize;
+            if (fb.X <= 0) fb.X = 1;
+            if (fb.Y <= 0) fb.Y = 1;
+
+            var pixelPos = new Vector2(ev.X * fb.X, ev.Y * fb.Y);
+            TouchFingerAction action = ev.Type switch
+            {
+                ET.SDL_EVENT_FINGER_DOWN => TouchFingerAction.Down,
+                ET.SDL_EVENT_FINGER_MOTION => TouchFingerAction.Motion,
+                ET.SDL_EVENT_FINGER_UP => TouchFingerAction.Up,
+                ET.SDL_EVENT_FINGER_CANCELED => TouchFingerAction.Cancel,
+                _ => TouchFingerAction.Cancel
+            };
+
+            var screenCoords = new ScreenCoordinates(pixelPos, windowReg.Id);
+            _clyde.SendTouchFinger(new TouchFingerEventArgs(action, ev.FingerId, screenCoords));
+        }
+
+        private void ProcessEventMouseMotion(EventMouseMotion ev, Vector2? customDelta = null)
         {
             var windowReg = FindWindow(ev.WindowId);
             if (windowReg == null)
                 return;
 
             var newPos = new Vector2(ev.X, ev.Y) * windowReg.PixelRatio;
-            var delta = new Vector2(ev.XRel, ev.YRel);
-            windowReg.LastMousePos = newPos;
+            var delta = customDelta ?? new Vector2(ev.XRel, ev.YRel);
+            if (!ev.IsTouchSynthetic)
+            {
+                windowReg.LastMousePos = newPos;
+                _clyde._currentHoveredWindow = windowReg;
+            }
 
-            _clyde._currentHoveredWindow = windowReg;
-
-            _clyde.SendMouseMove(new MouseMoveEventArgs(delta, new ScreenCoordinates(newPos, windowReg.Id)));
+            _clyde.SendMouseMove(
+                new MouseMoveEventArgs(delta, new ScreenCoordinates(newPos, windowReg.Id)),
+                ev.IsTouchSynthetic,
+                windowReg,
+                newPos);
         }
 
         private void ProcessEventText(EventText ev)
@@ -230,7 +307,7 @@ internal partial class Clyde
             EmitKeyEvent(ConvertSdl3Scancode(ev.Scancode), ev.Type, ev.Repeat, ev.Mods, ev.Scancode, ev.Raw);
         }
 
-        private void EmitKeyEvent(Key key, ET type, bool repeat, SDL.SDL_Keymod mods, SDL.SDL_Scancode scancode, ushort rawCode)
+        private void EmitKeyEvent(Key key, ET type, bool repeat, SDL.SDL_Keymod mods, SDL.SDL_Scancode scancode, ushort rawCode, bool isTouchSynthetic = false)
         {
             var shift = (mods & SDL_Keymod.SDL_KMOD_SHIFT) != 0;
             var alt = (mods & SDL_Keymod.SDL_KMOD_ALT) != 0;
@@ -250,11 +327,11 @@ internal partial class Clyde
             {
                 case ET.SDL_EVENT_KEY_UP:
                 case ET.SDL_EVENT_MOUSE_BUTTON_UP:
-                    _clyde.SendKeyUp(ev);
+                    _clyde.SendKeyUp(ev, isTouchSynthetic);
                     break;
                 case ET.SDL_EVENT_KEY_DOWN:
                 case ET.SDL_EVENT_MOUSE_BUTTON_DOWN:
-                    _clyde.SendKeyDown(ev);
+                    _clyde.SendKeyDown(ev, isTouchSynthetic);
                     break;
             }
         }

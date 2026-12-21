@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -154,7 +154,7 @@ public partial class SerializationManager
 
         var type = actualType ?? typeof(T);
 
-        return (ISerializationManager.InstantiationDelegate<T>)_instantiators.GetOrAdd(type, static (type, isRecord) =>
+        var rawDelegate = _instantiators.GetOrAdd(type, static (type, isRecord) =>
         {
             var generated = typeof(ISerializationGenerated<>).MakeGenericType(type);
             if (type.IsAssignableTo(generated))
@@ -164,6 +164,41 @@ public partial class SerializationManager
                     .CreateDelegate(typeof(ISerializationManager.InstantiationDelegate<>).MakeGenericType(type));
 
                 return instantiate;
+            }
+
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+            {
+                if (isRecord)
+                {
+                    // Records have parameters, Activator might fail if not passing defaults.
+                    // But for now, let's try just Activator.CreateInstance.
+                    // To properly handle records, we should find the constructor and invoke it with defaults.
+                    var constructors = type.GetConstructors();
+                    if (constructors.Length > 0)
+                    {
+                        var constructor = constructors[0];
+                        var parameters = constructor.GetParameters();
+                        var args = new object?[parameters.Length];
+                        for (int i = 0; i < parameters.Length; i++)
+                        {
+                            var p = parameters[i];
+                            args[i] = p.HasDefaultValue ? p.DefaultValue : (p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null);
+                        }
+                        return (Func<object>)(() => constructor.Invoke(args)!);
+                    }
+                }
+
+                return (Func<object>)(() =>
+                {
+                    if (type.IsValueType)
+                        return Activator.CreateInstance(type)!;
+
+                    var ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, Type.EmptyTypes);
+                    if (ctor != null)
+                        return ctor.Invoke(null)!;
+
+                    return Activator.CreateInstance(type, true)!;
+                });
             }
 
             var method = new DynamicMethod(
@@ -189,5 +224,18 @@ public partial class SerializationManager
 
             return method.CreateDelegate(typeof(ISerializationManager.InstantiationDelegate<>).MakeGenericType(type));
         }, isDataRecord);
+
+        // The cached delegate may be typed as InstantiationDelegate<actualType> or Func<object>.
+        // We need to return InstantiationDelegate<T>. Handle covariant wrapping safely.
+        if (rawDelegate is ISerializationManager.InstantiationDelegate<T> typedDelegate)
+            return typedDelegate;
+
+        if (rawDelegate is Func<object> objFactory)
+            return () => (T)objFactory();
+
+        // Fallback: use reflection to invoke the delegate (handles InstantiationDelegate<Derived> -> InstantiationDelegate<Base>)
+        var delegateType = rawDelegate.GetType();
+        var invokeMethod = delegateType.GetMethod("Invoke")!;
+        return () => (T)invokeMethod.Invoke(rawDelegate, null)!;
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Linq.Expressions;
@@ -64,7 +64,7 @@ public sealed partial class SerializationManager
                 sourceParam,
                 targetParam,
                 hookCtxParam,
-                contextParam).Compile();
+                contextParam).Compile(OperatingSystem.IsAndroid());
         }, this);
     }
 
@@ -139,7 +139,7 @@ public sealed partial class SerializationManager
                 targetParam,
                 hookCtxParam,
                 contextParam)
-                .Compile();
+                .Compile(OperatingSystem.IsAndroid());
         }
 
         var type = typeof(T);
@@ -186,7 +186,7 @@ public sealed partial class SerializationManager
                     Expression.Constant(false)), typeof(object)),
                 sourceParam,
                 hookCtxParam,
-                contextParam).Compile();
+                contextParam).Compile(OperatingSystem.IsAndroid());
         }, this);
     }
 
@@ -268,7 +268,7 @@ public sealed partial class SerializationManager
                     Expression.Convert(call, actualType),
                     sourceParam,
                     hookCtxParam,
-                    contextParam).Compile();
+                    contextParam).Compile(OperatingSystem.IsAndroid());
             }, this);
     }
 

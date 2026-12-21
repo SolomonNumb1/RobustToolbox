@@ -587,15 +587,70 @@ public sealed partial class SpriteSystem
         {
             layer._actualState = fallback ?? GetFallbackState();
             if (logErrors)
-                Log.Error(
-                    $"{ToPrettyString(layer.Owner)} has no RSI to pull new state from! Trace:\n{Environment.StackTrace}");
+                Log.Warning(
+                    $"{ToPrettyString(layer.Owner)} has no RSI to pull new state from!");
         }
         else if (!rsi.TryGetState(layer.StateId, out layer._actualState))
         {
-            layer._actualState = fallback ?? GetFallbackState();
-            if (logErrors)
-                Log.Error(
-                    $"{ToPrettyString(layer.Owner)}'s state '{layer.StateId}' does not exist in RSI {rsi.Path}. Trace:\n{Environment.StackTrace}");
+            var stateStr = layer.StateId.Name ?? string.Empty;
+            var resolved = false;
+
+            // Heuristics for smoothing states (e.g. "0".."15")
+            if (stateStr.Length <= 2 && stateStr.Length > 0 && char.IsDigit(stateStr[0]))
+            {
+                var rsiName = rsi.Path.FilenameWithoutExtension;
+                if (!string.IsNullOrEmpty(rsiName))
+                {
+                    if (rsi.TryGetState($"{rsiName}_{stateStr}", out layer._actualState) ||
+                        rsi.TryGetState($"{rsiName}{stateStr}", out layer._actualState))
+                    {
+                        resolved = true;
+                    }
+                    else
+                    {
+                        var cleanRsiName = rsiName.Replace("-base", "").Replace("_base", "");
+                        if (rsi.TryGetState($"{cleanRsiName}{stateStr}", out layer._actualState) ||
+                            rsi.TryGetState($"{cleanRsiName}_{stateStr}", out layer._actualState))
+                        {
+                            resolved = true;
+                        }
+                    }
+                }
+
+                if (!resolved)
+                {
+                    foreach (var s in rsi)
+                    {
+                        var name = s.StateId.Name;
+                        if (name != null && (name.EndsWith($"_{stateStr}") || name.EndsWith(stateStr)))
+                        {
+                            layer._actualState = s;
+                            resolved = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (!resolved)
+            {
+                // If it's a numeric smoothing corner state ("0".."15"), NEVER set fallback error sprite!
+                // An invalid corner smoothing layer should simply be hidden rather than rendering
+                // a giant red "ERROR" box over doors/airlocks/structures.
+                if (stateStr.Length <= 2 && stateStr.Length > 0 && char.IsDigit(stateStr[0]))
+                {
+                    layer._actualState = null;
+                }
+                else
+                {
+                    layer._actualState = fallback ?? GetFallbackState();
+                }
+
+                if (logErrors)
+                {
+                    Log.Warning($"{ToPrettyString(layer.Owner)}'s state '{layer.StateId}' does not exist in RSI {rsi.Path}.");
+                }
+            }
         }
 
         layer.AnimationFrame = 0;

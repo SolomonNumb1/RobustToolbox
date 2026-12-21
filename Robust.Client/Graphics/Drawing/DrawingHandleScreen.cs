@@ -107,18 +107,28 @@ namespace Robust.Client.Graphics
             DrawTextureRectRegion(texture, rect, null, modulate);
         }
 
-        public override void DrawCircle(Vector2 position, float radius, Color color, bool filled = true)
-        {
-            const int segments = 64;
-            Span<Vector2> buffer = stackalloc Vector2[segments + 1];
+        private static readonly Vector2[] UnitCircle64 = BuildUnitCircle(64);
 
+        private static Vector2[] BuildUnitCircle(int segments)
+        {
+            var pts = new Vector2[segments + 1];
             for (var i = 0; i <= segments; i++)
             {
                 var angle = i / (float) segments * Math.Tau;
                 var (sin, cos) = Math.SinCos(angle);
-                var pos = new Vector2((float) sin, (float) cos);
+                pts[i] = new Vector2((float) sin, (float) cos);
+            }
+            return pts;
+        }
 
-                buffer[i] = position + pos * radius;
+        public override void DrawCircle(Vector2 position, float radius, Color color, bool filled = true)
+        {
+            var unit = UnitCircle64;
+            Span<Vector2> buffer = stackalloc Vector2[unit.Length];
+
+            for (var i = 0; i < unit.Length; i++)
+            {
+                buffer[i] = position + unit[i] * radius;
             }
 
             DrawPrimitiveTopology type = filled ? DrawPrimitiveTopology.TriangleFan : DrawPrimitiveTopology.LineStrip;
@@ -155,6 +165,9 @@ namespace Robust.Client.Graphics
         /// <param name="str">The text to draw.</param>
         public Vector2 DrawString(Font font, Vector2 pos, string str)
             => DrawString(font, pos, str, Color.White);
+
+        public Vector2 DrawString(Font font, Vector2 pos, ReadOnlySpan<char> str, float scale, Color color)
+            => DrawString(font, pos, str, scale, color, null);
 
         public Vector2 DrawString(Font font, Vector2 pos, ReadOnlySpan<char> str, float scale, Color color, TextOutline? outline = null)
         {
