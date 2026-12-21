@@ -27,6 +27,7 @@ namespace Robust.Shared.GameObjects
     /// <seealso cref="ComponentState"/>
     /// <seealso cref="UnsavedComponentAttribute"/>
     [Reflect(false)]
+    [DataDefinition]
     [ImplicitDataDefinitionForInheritors]
     public abstract partial class Component : IComponent
     {
@@ -66,6 +67,15 @@ namespace Robust.Shared.GameObjects
         public virtual bool SendOnlyToOwner => false;
 
         public virtual bool SessionSpecific => false;
+
+        [Obsolete("Use ISerializationManager.CopyTo instead")]
+        public virtual void InternalCopy(
+            ref Component target,
+            Robust.Shared.Serialization.Manager.ISerializationManager serialization,
+            Robust.Shared.Serialization.SerializationHookContext hookCtx,
+            Robust.Shared.Serialization.Manager.ISerializationContext? context = null)
+        {
+        }
 
         /// <inheritdoc />
         [ViewVariables]

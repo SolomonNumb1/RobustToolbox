@@ -8,6 +8,9 @@ namespace Robust.Shared.Map
 {
     public static class CoordinatesExtensions
     {
+        public static EntityCoordinates AlignWithClosestGridTile(this EntityCoordinates coords, float searchBoxSize, IEntityManager entityManager, IMapManager mapManager)
+            => AlignWithClosestGridTile(coords, searchBoxSize, entityManager);
+
         public static EntityCoordinates AlignWithClosestGridTile(this EntityCoordinates coords, float searchBoxSize = 1.5f, IEntityManager? entityManager = null)
         {
             IoCManager.Resolve(ref entityManager);

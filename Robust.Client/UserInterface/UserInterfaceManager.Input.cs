@@ -46,6 +46,29 @@ internal partial class UserInterfaceManager
     private const float TooltipDelay = 0.25f;
     private readonly Dictionary<BoundKeyFunction, Control> _focusedControls = new();
 
+    private Control? _activeScrollTarget;
+    private Control? _touchDownTarget;
+    private Vector2 _touchDownPos;
+    private Vector2 _touchLastPos;
+    private bool _isTouchScrolling;
+    private const float TouchScrollThreshold = 10f;
+
+    private static Control? FindScrollable(Control? control)
+    {
+        if (control is ScrollBar or Slider)
+            return null;
+
+        while (control != null)
+        {
+            if (control is ScrollContainer sc && (sc.VScrollEnabled || sc.HScrollEnabled))
+                return sc;
+            if (control is ItemList or OutputPanel)
+                return control;
+            control = control.Parent;
+        }
+        return null;
+    }
+
     private WindowRoot? _focusedRoot;
 
     private static (Control control, Vector2 rel)? MouseFindControlAtPos(Control control, Vector2 position)
@@ -103,6 +126,15 @@ internal partial class UserInterfaceManager
             return;
         }
 
+        if (OperatingSystem.IsAndroid() && args.Function == EngineKeyFunctions.UIClick)
+        {
+            _touchDownPos = args.PointerLocation.Position;
+            _touchLastPos = args.PointerLocation.Position;
+            _isTouchScrolling = false;
+            _touchDownTarget = control;
+            _activeScrollTarget = FindScrollable(control);
+        }
+
         var guiArgs = new GUIBoundKeyEventArgs(args.Function, args.State, args.PointerLocation, args.CanFocus,
             args.PointerLocation.Position / control.UIScale - control.GlobalPosition,
             args.PointerLocation.Position - control.GlobalPixelPosition);
@@ -121,6 +153,21 @@ internal partial class UserInterfaceManager
 
     public void KeyBindUp(BoundKeyEventArgs args)
     {
+        if (OperatingSystem.IsAndroid() && args.Function == EngineKeyFunctions.UIClick)
+        {
+            var wasScrolling = _isTouchScrolling;
+            _activeScrollTarget = null;
+            _touchDownTarget = null;
+            _isTouchScrolling = false;
+
+            if (wasScrolling)
+            {
+                _focusedControls.Remove(args.Function);
+                args.Handle();
+                return;
+            }
+        }
+
         // Only raise keybind-up for the control on which we previously raised keybind-down
         if (!_focusedControls.Remove(args.Function, out var control) || !control.VisibleInTree)
             return;
@@ -140,6 +187,63 @@ internal partial class UserInterfaceManager
     public void MouseMove(MouseMoveEventArgs mouseMoveEventArgs)
     {
         _resetTooltipTimer();
+
+        if (OperatingSystem.IsAndroid() && _activeScrollTarget != null && _activeScrollTarget.VisibleInTree)
+        {
+            var curPos = mouseMoveEventArgs.Position.Position;
+            var totalDelta = curPos - _touchDownPos;
+            var stepDelta = (curPos - _touchLastPos) / _activeScrollTarget.UIScale;
+            _touchLastPos = curPos;
+
+            if (!_isTouchScrolling)
+            {
+                if (MathF.Abs(totalDelta.Y) > TouchScrollThreshold || MathF.Abs(totalDelta.X) > TouchScrollThreshold)
+                {
+                    _isTouchScrolling = true;
+
+                    if (_touchDownTarget != null && _touchDownTarget != _activeScrollTarget)
+                    {
+                        if (ControlFocused == _touchDownTarget)
+                        {
+                            ControlFocused = null;
+                        }
+
+                        if (_focusedControls.TryGetValue(EngineKeyFunctions.UIClick, out var focused) && focused == _touchDownTarget)
+                        {
+                            _focusedControls[EngineKeyFunctions.UIClick] = _activeScrollTarget;
+                        }
+                    }
+                }
+            }
+
+            if (_isTouchScrolling)
+            {
+                if (_activeScrollTarget is ScrollContainer sc)
+                {
+                    if (sc.VScrollEnabled)
+                    {
+                        sc.VScroll -= stepDelta.Y;
+                        sc.VScrollTarget = sc.VScroll;
+                    }
+                    if (sc.HScrollEnabled)
+                    {
+                        sc.HScroll -= stepDelta.X;
+                        sc.HScrollTarget = sc.HScroll;
+                    }
+                }
+                else if (_activeScrollTarget is ItemList list)
+                {
+                    list.ScrollByDelta(stepDelta.Y);
+                }
+                else if (_activeScrollTarget is OutputPanel panel)
+                {
+                    panel.ScrollByDelta(stepDelta.Y);
+                }
+
+                return;
+            }
+        }
+
         // Update which control is considered hovered.
         var newHovered = MouseGetControl(mouseMoveEventArgs.Position);
         SetHovered(newHovered);
@@ -582,5 +686,13 @@ internal partial class UserInterfaceManager
             return null;
 
         return pos - control.GlobalPosition;
+    }
+
+    public void TouchFinger(TouchFingerEventArgs args)
+    {
+        if (MobileOverlay != null && MobileOverlay.VisibleInTree)
+        {
+            MobileOverlay.HandleTouch(args);
+        }
     }
 }

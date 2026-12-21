@@ -1,5 +1,7 @@
 ﻿using System;
+#if !ROBUST_ANDROID_WEBVIEW_HEADLESS
 using Robust.Client.WebView.Cef;
+#endif
 
 namespace Robust.Client.WebView
 {

@@ -218,9 +218,16 @@ namespace Robust.Client.Graphics.Clyde
 
             ClydeHandle LoadShaderHandle(string path)
             {
-                if (_resourceCache.TryGetResource(path, out ShaderSourceResource? resource))
+                try
                 {
-                    return resource.ClydeHandle;
+                    if (_resourceCache.TryGetResource(path, out ShaderSourceResource? resource))
+                    {
+                        return resource.ClydeHandle;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _clydeSawmill.Warning($"Exception loading shader {path}: {ex.Message}");
                 }
 
                 _clydeSawmill.Warning($"Can't load shader {path}\n");
@@ -317,15 +324,30 @@ namespace Robust.Client.Graphics.Clyde
             CheckGlError();
             if (_hasGLFloatFramebuffers)
             {
-                GL.ClearColor(arbitraryDistanceMax, arbitraryDistanceMax * arbitraryDistanceMax, 0, 1);
+                if (_isGLES)
+                {
+                    Span<float> clearColor = [arbitraryDistanceMax, arbitraryDistanceMax * arbitraryDistanceMax, 0f, 1f];
+                    unsafe
+                    {
+                        fixed (float* ptr = clearColor)
+                        {
+                            GL.ClearBuffer(ClearBuffer.Color, 0, ptr);
+                        }
+                    }
+                    GL.Clear(ClearBufferMask.DepthBufferBit);
+                }
+                else
+                {
+                    GL.ClearColor(arbitraryDistanceMax, arbitraryDistanceMax * arbitraryDistanceMax, 0, 1);
+                    GL.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.ColorBufferBit);
+                }
             }
             else
             {
                 GL.ClearColor(1, 1, 1, 1);
+                GL.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.ColorBufferBit);
             }
 
-            CheckGlError();
-            GL.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.ColorBufferBit);
             CheckGlError();
 
             BindVertexArray(_occlusionVao.Handle);
@@ -375,7 +397,8 @@ namespace Robust.Client.Graphics.Clyde
 
             UpdateOcclusionGeometry(mapId, expandedBounds, eye.Position.Position);
 
-            DrawFov(viewport, eye);
+            if (eye.DrawFov && _lightManager.DrawHardFov)
+                DrawFov(viewport, eye);
 
             if (!_lightManager.DrawLighting)
             {
@@ -449,10 +472,24 @@ namespace Robust.Client.Graphics.Clyde
             DebugTools.Assert(oldTarget.Equals(_currentRenderTarget));
             DebugTools.Assert(_currentBoundRenderTarget.TextureHandle.Equals(viewport.LightRenderTarget.Texture.TextureId));
 
-            ApplyLightingFovToBuffer(viewport, eye);
+            if (eye.DrawFov && _lightManager.DrawHardFov)
+                ApplyLightingFovToBuffer(viewport, eye);
 
-            var lightShader = _loadedShaders[_enableSoftShadows ? _lightSoftShaderHandle : _lightHardShaderHandle]
-                .Program;
+            var targetHandle = _enableSoftShadows ? _lightSoftShaderHandle : _lightHardShaderHandle;
+            if (targetHandle == default || !_loadedShaders.TryGetValue(targetHandle, out var loadedLight))
+            {
+                targetHandle = _enableSoftShadows ? _lightHardShaderHandle : _lightSoftShaderHandle;
+                if (targetHandle == default || !_loadedShaders.TryGetValue(targetHandle, out loadedLight))
+                {
+                    ResetBlendFunc();
+                    IsStencilling = false;
+                    BindRenderTargetFull(viewport.RenderTarget);
+                    GL.Viewport(0, 0, viewport.Size.X, viewport.Size.Y);
+                    _lightingReady = false;
+                    return;
+                }
+            }
+            var lightShader = loadedLight.Program;
             lightShader.Use();
 
             SetupGlobalUniformsImmediate(lightShader, ShadowTexture);
@@ -568,14 +605,17 @@ namespace Robust.Client.Graphics.Clyde
             if (_cfg.GetCVar(CVars.LightBlur))
                 BlurRenderTarget(viewport, viewport.LightRenderTarget, viewport.LightBlurTarget, eye, 14f);
 
-            using (_prof.Group("BlurOntoWalls"))
+            if (_cfg.GetCVar(CVars.LightWallBleed))
             {
-                BlurOntoWalls(viewport, eye);
-            }
+                using (_prof.Group("BlurOntoWalls"))
+                {
+                    BlurOntoWalls(viewport, eye);
+                }
 
-            using (_prof.Group("MergeWallLayer"))
-            {
-                MergeWallLayer(viewport);
+                using (_prof.Group("MergeWallLayer"))
+                {
+                    MergeWallLayer(viewport);
+                }
             }
 
             BindRenderTargetFull(viewport.RenderTarget);
@@ -696,34 +736,31 @@ namespace Robust.Client.Graphics.Clyde
 
             if (state.shadowCastingCount > _maxShadowcastingLights)
             {
-                // There are too many lights casting shadows to fit in the scene.
-                // This check must occur before occluder expansion, or else bad things happen.
-
                 // First, partition the array based on whether the lights are shadow casting or not
                 // (non shadow casting lights should be the first partition, shadow casting lights the second)
                 Array.Sort(_lightsToRenderList, 0, state.count, _lightCap);
 
-                // Next, sort just the shadow casting lights by distance.
+                // Next, sort just the shadow casting lights by distance so the closest lights keep shadows.
                 Array.Sort(_lightsToRenderList, state.count - state.shadowCastingCount, state.shadowCastingCount, _shadowCap);
 
-                // Then effectively delete the furthest lights, by setting the end of the array to exclude N
-                // number of shadow casting lights (where N is the number above the max number per scene.)
-                state.count -= state.shadowCastingCount - _maxShadowcastingLights;
+                if (!OperatingSystem.IsAndroid())
+                {
+                    // Desktop keeps its original cap of max lights per frame.
+                    state.count -= state.shadowCastingCount - _maxShadowcastingLights;
+                }
             }
 
-            // When culling occluders later, we can't just remove any occluders outside the worldBounds.
-            // As they could still affect the shadows of (large) light sources.
-            // We expand the world bounds so that it encompasses the center of every light source.
-            // This should make it so no culled occluder can make a difference.
-            // (if the occluder is in the current lights at all, it's still not between the light and the world bounds).
+            var renderedShadowCastingCount = AssignShadowMapRows(_lightsToRenderList.AsSpan(0, state.count), _maxShadowcastingLights);
+
+            // When culling occluders later, we only need occluders covering shadow-casting lights
+            // (shadowless lights beyond the cap don't sample the occlusion buffer).
             var expandedBounds = worldAABB;
 
             for (var i = 0; i < state.count; i++)
             {
-                expandedBounds = expandedBounds.ExtendToContain(_lightsToRenderList[i].Position);
+                if (_lightsToRenderList[i].ShadowMapIndex >= 0 || !OperatingSystem.IsAndroid())
+                    expandedBounds = expandedBounds.ExtendToContain(_lightsToRenderList[i].Position);
             }
-
-            var renderedShadowCastingCount = AssignShadowMapRows(_lightsToRenderList.AsSpan(0, state.count), _maxShadowcastingLights);
 
             _debugStats.TotalLights += state.count;
             _debugStats.ShadowLights += renderedShadowCastingCount;
@@ -895,7 +932,10 @@ namespace Robust.Client.Graphics.Clyde
             CalcScreenMatrices(viewport.Size, out var proj, out var view);
             SetProjViewBuffer(proj, view);
 
-            var shader = _loadedShaders[_wallBleedBlurShaderHandle].Program;
+            if (_wallBleedBlurShaderHandle == default || !_loadedShaders.TryGetValue(_wallBleedBlurShaderHandle, out var loadedWallBleed))
+                return;
+
+            var shader = loadedWallBleed.Program;
             shader.Use();
 
             SetupGlobalUniformsImmediate(shader, viewport.LightRenderTarget.Texture);
@@ -956,7 +996,10 @@ namespace Robust.Client.Graphics.Clyde
             CheckGlError();
             IsBlending = false;
 
-            var shader = _loadedShaders[_mergeWallLayerShaderHandle].Program;
+            if (_mergeWallLayerShaderHandle == default || !_loadedShaders.TryGetValue(_mergeWallLayerShaderHandle, out var loadedMerge))
+                return;
+
+            var shader = loadedMerge.Program;
             shader.Use();
 
             var tex = viewport.WallBleedIntermediateRenderTarget2.Texture;
@@ -988,7 +1031,12 @@ namespace Robust.Client.Graphics.Clyde
 
             // Applies FOV to the final framebuffer.
 
-            var fovShader = _loadedShaders[_fovShaderHandle].Program;
+            if (_fovShaderHandle == default || !_loadedShaders.TryGetValue(_fovShaderHandle, out var loadedFov))
+            {
+                return;
+            }
+
+            var fovShader = loadedFov.Program;
             fovShader.Use();
 
             SetupGlobalUniformsImmediate(fovShader, FovTexture);
@@ -1011,7 +1059,10 @@ namespace Robust.Client.Graphics.Clyde
         {
             // Applies FOV to the lighting framebuffer.
 
-            var fovShader = _loadedShaders[_fovLightShaderHandle].Program;
+            if (_fovLightShaderHandle == default || !_loadedShaders.TryGetValue(_fovLightShaderHandle, out var loadedFovLight))
+                return;
+
+            var fovShader = loadedFovLight.Program;
             fovShader.Use();
 
             SetupGlobalUniformsImmediate(fovShader, FovTexture);
@@ -1886,9 +1937,7 @@ namespace Robust.Client.Graphics.Clyde
             viewport.WallMaskRenderTarget?.Dispose();
             viewport.WallBleedIntermediateRenderTarget1?.Dispose();
             viewport.WallBleedIntermediateRenderTarget2?.Dispose();
-            var lightMapColorFormat = _hasGLFloatFramebuffers
-                ? RenderTargetColorFormat.R11FG11FB10F
-                : RenderTargetColorFormat.Rgba8;
+            var lightMapColorFormat = _lightMapColorFormat;
             var lightMapSampleParameters = new TextureSampleParameters { Filter = true };
 
             viewport.WallMaskRenderTarget = CreateRenderTarget(viewport.Size, RenderTargetColorFormat.R8,
@@ -1946,6 +1995,10 @@ namespace Robust.Client.Graphics.Clyde
 
         private void MaxShadowcastingLightsChanged(int newValue)
         {
+            if (OperatingSystem.IsAndroid() && newValue > 24)
+            {
+                newValue = 16;
+            }
             _maxShadowcastingLights = newValue;
             DebugTools.Assert(_maxLights >= _maxShadowcastingLights);
 
@@ -1978,6 +2031,10 @@ namespace Robust.Client.Graphics.Clyde
 
         private void MaxLightsChanged(int value)
         {
+            if (OperatingSystem.IsAndroid() && value > 512)
+            {
+                value = 256;
+            }
             _maxLights = value;
             _lightsToRenderList = new LightRenderData[value];
             DebugTools.Assert(_maxLights >= _maxShadowcastingLights);

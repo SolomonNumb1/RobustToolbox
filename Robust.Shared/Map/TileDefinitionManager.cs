@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Robust.Shared.Random;
@@ -67,7 +67,19 @@ namespace Robust.Shared.Map
 
         public ITileDefinition this[string name] => _tileNames[name];
 
-        public ITileDefinition this[int id] => TileDefs[id];
+        public ITileDefinition this[int id]
+        {
+            get
+            {
+                if ((uint) id < (uint) TileDefs.Count)
+                    return TileDefs[id];
+
+                if (TileDefs.Count > 0)
+                    return TileDefs[0];
+
+                throw new IndexOutOfRangeException($"TileDefs is empty! Requested {id}");
+            }
+        }
 
         public bool TryGetDefinition(string name, [NotNullWhen(true)] out ITileDefinition? definition)
         {
@@ -76,7 +88,7 @@ namespace Robust.Shared.Map
 
         public bool TryGetDefinition(int id, [NotNullWhen(true)] out ITileDefinition? definition)
         {
-            if (id >= TileDefs.Count)
+            if ((uint) id >= (uint) TileDefs.Count)
             {
                 definition = null;
                 return false;

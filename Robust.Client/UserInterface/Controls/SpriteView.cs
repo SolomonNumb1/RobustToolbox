@@ -227,37 +227,44 @@ namespace Robust.Client.UserInterface.Controls
 
         protected internal override void Draw(IRenderHandle renderHandle)
         {
-            if (!ResolveEntity(out var uid, out var sprite, out var xform))
-                return;
-
-            SpriteSystem ??= EntMan.System<SpriteSystem>();
-            _transform ??= EntMan.System<TransformSystem>();
-
-            // Ensure the sprite is animated despite possible not being visible in any viewport.
-            SpriteSystem.ForceUpdate(uid);
-
-            var stretchVec = Stretch switch
+            try
             {
-                StretchMode.Fit => Vector2.Min(Size / _spriteSize, Vector2.One),
-                StretchMode.Fill => Size / _spriteSize,
-                _ => Vector2.One,
-            };
-            var stretch = MathF.Min(stretchVec.X, stretchVec.Y);
+                if (!ResolveEntity(out var uid, out var sprite, out var xform))
+                    return;
 
-            var offset = SpriteOffset
-                ? Vector2.Zero
-                : - (-_eyeRotation).RotateVec(sprite.Offset * _scale) * new Vector2(1, -1) * EyeManager.PixelsPerMeter;
+                SpriteSystem ??= EntMan.System<SpriteSystem>();
+                _transform ??= EntMan.System<TransformSystem>();
 
-            var position = PixelSize / 2 + offset * stretch * UIScale;
-            var scale = Scale * UIScale * stretch;
+                // Ensure the sprite is animated despite possible not being visible in any viewport.
+                SpriteSystem.ForceUpdate(uid);
 
-            // control modulation is applied automatically to the screen handle, but here we need to use the world handle
-            var world = renderHandle.DrawingHandleWorld;
-            var oldModulate = world.Modulate;
-            world.Modulate *= Modulate * ActualModulateSelf;
+                var stretchVec = Stretch switch
+                {
+                    StretchMode.Fit => Vector2.Min(Size / _spriteSize, Vector2.One),
+                    StretchMode.Fill => Size / _spriteSize,
+                    _ => Vector2.One,
+                };
+                var stretch = MathF.Min(stretchVec.X, stretchVec.Y);
 
-            renderHandle.DrawEntity(uid, position, scale, _worldRotation, _eyeRotation, OverrideDirection, sprite, xform, _transform);
-            world.Modulate = oldModulate;
+                var offset = SpriteOffset
+                    ? Vector2.Zero
+                    : - (-_eyeRotation).RotateVec(sprite.Offset * _scale) * new Vector2(1, -1) * EyeManager.PixelsPerMeter;
+
+                var position = PixelSize / 2 + offset * stretch * UIScale;
+                var scale = Scale * UIScale * stretch;
+
+                // control modulation is applied automatically to the screen handle, but here we need to use the world handle
+                var world = renderHandle.DrawingHandleWorld;
+                var oldModulate = world.Modulate;
+                world.Modulate *= Modulate * ActualModulateSelf;
+
+                renderHandle.DrawEntity(uid, position, scale, _worldRotation, _eyeRotation, OverrideDirection, sprite, xform, _transform);
+                world.Modulate = oldModulate;
+            }
+            catch (Exception)
+            {
+                // Never crash UI on sprite draw errors
+            }
         }
 
         private bool ResolveEntity(

@@ -336,8 +336,11 @@ namespace Robust.Client.UserInterface.Controls
             if (IgnoreNext)
             {
                 IgnoreNext = false;
+                AbortIme(delete: true);
                 return;
             }
+
+            AbortIme(delete: true);
 
             InsertAtCursor(args.Text);
             OnTextTyped?.Invoke(args);

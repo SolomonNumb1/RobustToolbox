@@ -49,5 +49,10 @@ namespace Robust.Client
                 return;
             }
         }
+
+        public void TouchFinger(TouchFingerEventArgs touchEvent)
+        {
+            _userInterfaceManager.TouchFinger(touchEvent);
+        }
     }
 }

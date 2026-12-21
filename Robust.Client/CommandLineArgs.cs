@@ -37,34 +37,32 @@ internal sealed class CommandLineArgs
         var mountOptions = new MountOptions();
         var execCommands = new List<string>();
 
-        using var enumerator = args.GetEnumerator();
-
-        while (enumerator.MoveNext())
+        for (var i = 0; i < args.Count; i++)
         {
-            var arg = enumerator.Current;
+            var arg = args[i];
             if (arg == "--connect")
             {
                 connect = true;
             }
             else if (arg == "--connect-address")
             {
-                if (!enumerator.MoveNext())
+                if (++i >= args.Count)
                 {
                     C.WriteLine("Missing connection address.");
                     return false;
                 }
 
-                connectAddress = enumerator.Current;
+                connectAddress = args[i];
             }
             else if (arg == "--ss14-address")
             {
-                if (!enumerator.MoveNext())
+                if (++i >= args.Count)
                 {
                     C.WriteLine("Missing SS14 address.");
                     return false;
                 }
 
-                ss14Address = enumerator.Current;
+                ss14Address = args[i];
             }
             else if (arg == "--self-contained")
             {
@@ -80,23 +78,23 @@ internal sealed class CommandLineArgs
             }
             else if (arg == "--username")
             {
-                if (!enumerator.MoveNext())
+                if (++i >= args.Count)
                 {
                     C.WriteLine("Missing username.");
                     return false;
                 }
 
-                username = enumerator.Current;
+                username = args[i];
             }
             else if (arg == "--cvar")
             {
-                if (!enumerator.MoveNext())
+                if (++i >= args.Count)
                 {
                     C.WriteLine("Missing cvar value.");
                     return false;
                 }
 
-                var cvar = enumerator.Current;
+                var cvar = args[i];
                 DebugTools.AssertNotNull(cvar);
                 var pos = cvar.IndexOf('=');
 
@@ -110,33 +108,33 @@ internal sealed class CommandLineArgs
             }
             else if (arg == "--mount-zip")
             {
-                if (!enumerator.MoveNext())
+                if (++i >= args.Count)
                 {
                     C.WriteLine("Missing mount path");
                     return false;
                 }
 
-                mountOptions.ZipMounts.Add(enumerator.Current);
+                mountOptions.ZipMounts.Add(args[i]);
             }
             else if (arg == "--mount-dir")
             {
-                if (!enumerator.MoveNext())
+                if (++i >= args.Count)
                 {
                     C.WriteLine("Missing mount path");
                     return false;
                 }
 
-                mountOptions.DirMounts.Add(enumerator.Current);
+                mountOptions.DirMounts.Add(args[i]);
             }
             else if (arg == "--loglevel")
             {
-                if (!enumerator.MoveNext())
+                if (++i >= args.Count)
                 {
                     C.WriteLine("Missing loglevel sawmill.");
                     return false;
                 }
 
-                var loglevel = enumerator.Current;
+                var loglevel = args[i];
                 DebugTools.AssertNotNull(loglevel);
                 var pos = loglevel.IndexOf('=');
 
@@ -155,7 +153,13 @@ internal sealed class CommandLineArgs
             }
             else if (arg.StartsWith("+"))
             {
-                execCommands.Add(arg[1..]);
+                var cmd = arg[1..];
+                while (i + 1 < args.Count && !args[i + 1].StartsWith("+") && !args[i + 1].StartsWith("--"))
+                {
+                    i++;
+                    cmd += " " + args[i];
+                }
+                execCommands.Add(cmd);
             }
             else
             {

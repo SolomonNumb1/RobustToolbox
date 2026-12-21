@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -142,7 +142,7 @@ public partial class SerializationManager
                 typeParam,
                 parentParam,
                 childParam,
-                contextParam).Compile();
+                contextParam).Compile(OperatingSystem.IsAndroid());
         }, (node, this));
     }
 
