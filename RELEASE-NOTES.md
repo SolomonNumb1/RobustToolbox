@@ -54,6 +54,31 @@ END TEMPLATE-->
 *None yet*
 
 
+## 284.0.10
+
+
+## 284.0.9
+
+
+## 284.0.8
+
+
+## 284.0.7
+
+
+## 284.0.6
+
+
+## 284.0.5
+
+
+## 284.0.4
+
+### Breaking changes
+
+* ImageSharp's dynamic/automatic decoder detection code (used in Image.Load()) no longer includes TIFF (due to security vulnerabilities)
+
+
 ## 284.0.0
 
 ### New features
